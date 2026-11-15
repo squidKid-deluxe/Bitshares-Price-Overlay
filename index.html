@@ -47,34 +47,41 @@
                 <button id="plotBtn" type="button" class="primary">Plot</button>
             </div>
 
-            <!-- Books -->
-            <div class="source-section">
-                <label class="section-label">Books</label>
-                <div class="search-field">
-                    <input id="booksSearch" type="search" placeholder="e.g., BTS:HONEST" autocomplete="off" aria-label="Search order books">
+            <!-- Search — single bar, three fixed-size result boxes -->
+            <div class="search-section">
+                <label class="section-label">Search</label>
+                <div class="search-bar">
+                    <span class="search-bar-icon">🔍</span>
+                    <input id="searchInput" type="search" placeholder="e.g., BTS:HONEST, HONEST.BTC, 1.19.66" autocomplete="off" aria-label="Search books, feeds, pools">
+                    <button id="searchClear" type="button" class="icon-btn ghost" hidden>&times;</button>
                 </div>
-                <div id="booksResults" class="popover search-results" hidden></div>
-                <p class="hint">Limit-order book history by token pair.</p>
-            </div>
-
-            <!-- Feeds -->
-            <div class="source-section">
-                <label class="section-label">Feeds</label>
-                <div class="search-field">
-                    <input id="feedsSearch" type="search" placeholder="e.g., HONEST.BTC" autocomplete="off" aria-label="Search price feeds">
+                <div id="searchLoading" class="search-loading" hidden>
+                    <span class="spinner"></span>
+                    <span class="search-loading-text">Searching…</span>
                 </div>
-                <div id="feedsResults" class="popover search-results" hidden></div>
-                <p class="hint">Price feed history by asset.</p>
-            </div>
-
-            <!-- Pools -->
-            <div class="source-section">
-                <label class="section-label">Pools</label>
-                <div class="search-field">
-                    <input id="poolsSearch" type="search" placeholder="e.g., 1.19.58 or BTS:HONEST" autocomplete="off" aria-label="Search liquidity pools">
+                <div id="searchResults" class="search-results-grid">
+                    <div class="result-box" id="boxBooks">
+                        <div class="result-box-header" style="--type-color: #6fb1ff;">
+                            <span class="result-box-label">Books</span>
+                        </div>
+                        <div class="result-box-items" id="boxBooksItems"></div>
+                        <div class="result-box-empty" id="boxBooksEmpty" hidden>No results</div>
+                    </div>
+                    <div class="result-box" id="boxFeeds">
+                        <div class="result-box-header" style="--type-color: #38c793;">
+                            <span class="result-box-label">Feeds</span>
+                        </div>
+                        <div class="result-box-items" id="boxFeedsItems"></div>
+                        <div class="result-box-empty" id="boxFeedsEmpty" hidden>No results</div>
+                    </div>
+                    <div class="result-box" id="boxPools">
+                        <div class="result-box-header" style="--type-color: #c79bff;">
+                            <span class="result-box-label">Pools</span>
+                        </div>
+                        <div class="result-box-items" id="boxPoolsItems"></div>
+                        <div class="result-box-empty" id="boxPoolsEmpty" hidden>No results</div>
+                    </div>
                 </div>
-                <div id="poolsResults" class="popover search-results" hidden></div>
-                <p class="hint">AMM liquidity pool swap history by pool ID or pair.</p>
             </div>
         </aside>
 
@@ -198,11 +205,9 @@
     "use strict";
 
     const plotBtn = document.getElementById("plotBtn");
-    const searchFields = [
-        { id: "booksSearch", popoverId: "booksResults", kind: "books", search: window.Search.searchForBook },
-        { id: "feedsSearch", popoverId: "feedsResults", kind: "feeds", search: window.Search.searchForFeed },
-        { id: "poolsSearch", popoverId: "poolsResults", kind: "pools", search: window.Search.searchForPool },
-    ];
+    const searchInput = document.getElementById("searchInput");
+    const searchClear = document.getElementById("searchClear");
+    const searchLoading = document.getElementById("searchLoading");
 
     // Debounce helper.
     function debounce(fn, ms) {
@@ -217,69 +222,78 @@
         };
     }
 
-    function renderResults(popoverId, results) {
-        const popover = document.getElementById(popoverId);
-        if (!popover) return;
-        popover.innerHTML = "";
+    function setLoading(loading) {
+        searchLoading.hidden = !loading;
+    }
+
+    function clearResults() {
+        for (const id of ["boxBooksItems", "boxFeedsItems", "boxPoolsItems"]) {
+            document.getElementById(id).innerHTML = "";
+        }
+        for (const id of ["boxBooksEmpty", "boxFeedsEmpty", "boxPoolsEmpty"]) {
+            document.getElementById(id).hidden = true;
+        }
+    }
+
+    function renderBox(containerId, emptyId, results, typeColor) {
+        const container = document.getElementById(containerId);
+        const empty = document.getElementById(emptyId);
+        container.innerHTML = "";
         if (results.length === 0) {
-            popover.hidden = true;
+            empty.hidden = false;
             return;
         }
-        popover.hidden = false;
+        empty.hidden = true;
         for (const result of results) {
             const item = document.createElement("div");
             item.className = "search-result";
             item.textContent = result.label;
+            item.style.borderLeft = `3px solid ${typeColor}`;
             item.addEventListener("click", function () {
                 window.addSource(result.descriptor);
-                popover.hidden = true;
-                const input = document.getElementById(this.dataset.sourceId);
-                if (input) input.value = "";
+                clearResults();
+                searchInput.value = "";
+                searchClear.hidden = true;
             });
-            item.dataset.sourceId = popoverId === "booksResults" ? "booksSearch"
-                : popoverId === "feedsResults" ? "feedsSearch"
-                : "poolsSearch";
-            popover.appendChild(item);
+            container.appendChild(item);
         }
     }
 
-    function hideAllPopovers() {
-        for (const s of searchFields) {
-            document.getElementById(s.popoverId).hidden = true;
+    function renderResults(all) {
+        renderBox("boxBooksItems", "boxBooksEmpty", all.books, "#6fb1ff");
+        renderBox("boxFeedsItems", "boxFeedsEmpty", all.feeds, "#38c793");
+        renderBox("boxPoolsItems", "boxPoolsEmpty", all.pools, "#c79bff");
+    }
+
+    // Wire single search input.
+    searchInput.addEventListener("input", debounce(async function () {
+        const term = this.value.trim();
+        searchClear.hidden = !term;
+        if (!term) {
+            clearResults();
+            searchLoading.hidden = true;
+            return;
         }
-    }
+        setLoading(true);
+        try {
+            const all = await window.Search.searchAll(term);
+            renderResults(all);
+        } catch (e) {
+            const banner = document.getElementById("errorBanner");
+            banner.textContent = `Search error for "${term}": ${e.message}`;
+            banner.hidden = false;
+            setTimeout(() => { banner.hidden = true; }, 5000);
+        } finally {
+            setLoading(false);
+        }
+    }, 500));
 
-    // Wire search fields.
-    for (const s of searchFields) {
-        const input = document.getElementById(s.id);
-        const popover = document.getElementById(s.popoverId);
-        if (!input || !popover) continue;
-
-        input.addEventListener("input", debounce(async function () {
-            const term = this.value.trim();
-            hideAllPopovers();
-            if (!term) {
-                popover.hidden = true;
-                return;
-            }
-            try {
-                const results = await s.search(term);
-                renderResults(s.popoverId, results);
-            } catch (e) {
-                popover.hidden = true;
-                const banner = document.getElementById("errorBanner");
-                banner.textContent = `Search error for "${term}": ${e.message}`;
-                banner.hidden = false;
-                setTimeout(() => { banner.hidden = true; }, 5000);
-            }
-        }, 500));
-
-        // Hide popover when clicking outside.
-        input.addEventListener("focus", () => { popover.hidden = false; });
-    }
-
-    document.addEventListener("click", (e) => {
-        if (!e.target.closest(".search-field")) hideAllPopovers();
+    // Clear button.
+    searchClear.addEventListener("click", () => {
+        searchInput.value = "";
+        searchClear.hidden = true;
+        clearResults();
+        searchLoading.hidden = true;
     });
 
     // Wire range presets.
