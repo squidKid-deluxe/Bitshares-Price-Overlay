@@ -119,13 +119,14 @@ async function searchForPoolByAssets(assetAId, assetBId) {
         seen.add(op.pool);
         const aEntry = await resolveSymbolById(dob?.paid?.[0]?.asset_id);
         const bEntry = await resolveSymbolById(dob?.received?.[0]?.asset_id);
-        results.push(searchResult(op.pool, "pools", {
+        const key = `${aEntry?.symbol ?? dob?.paid?.[0]?.asset_id}:${bEntry?.symbol ?? dob?.received?.[0]?.asset_id}`;
+        results.push(searchResult(`${key} (${op.pool.split('.').pop()})`, "pools", {
             kind: "pools",
             dataType: "pool",
             poolId: op.pool,
             assetA: dob?.paid?.[0]?.asset_id,
             assetB: dob?.received?.[0]?.asset_id,
-            key: `${aEntry?.symbol ?? dob?.paid?.[0]?.asset_id}:${bEntry?.symbol ?? dob?.received?.[0]?.asset_id}`,
+            key,
         }));
     }
     return results;
@@ -133,6 +134,9 @@ async function searchForPoolByAssets(assetAId, assetBId) {
 
 async function resolveSymbolById(assetId) {
     if (!assetId) return null;
+    if (assetId === "1.3.0") {
+        return { id: "1.3.0", precision: 5, symbol: "BTS" };
+    }
     try {
         const response = await OverlayData.fetchES({
             size: 1,
@@ -187,13 +191,14 @@ async function searchForPool(term) {
             }
             const aEntry = assetAId ? await resolveSymbolById(assetAId) : null;
             const bEntry = assetBId ? await resolveSymbolById(assetBId) : null;
-            results.push(searchResult(maybePoolId, "pools", {
+            const key = `${aEntry?.symbol ?? assetAId}:${bEntry?.symbol ?? assetBId}`;
+            results.push(searchResult(`${key} (${maybePoolId.split('.').pop()})`, "pools", {
                 kind: "pools",
                 dataType: "pool",
                 poolId: maybePoolId,
                 assetA: assetAId,
                 assetB: assetBId,
-                key: `${aEntry?.symbol ?? assetAId}:${bEntry?.symbol ?? assetBId}`,
+                key,
             }));
         } else {
             const entry = await resolveSymbol(terms[0]);
@@ -226,13 +231,14 @@ async function searchForPool(term) {
                 seen.add(op.pool);
                 const aEntry = await resolveSymbolById(dob?.paid?.[0]?.asset_id);
                 const bEntry = await resolveSymbolById(dob?.received?.[0]?.asset_id);
-                results.push(searchResult(op.pool, "pools", {
+                const key = `${aEntry?.symbol ?? dob?.paid?.[0]?.asset_id}:${bEntry?.symbol ?? dob?.received?.[0]?.asset_id}`;
+                results.push(searchResult(`${key} (${op.pool.split('.').pop()})`, "pools", {
                     kind: "pools",
                     dataType: "pool",
                     poolId: op.pool,
                     assetA: dob?.paid?.[0]?.asset_id,
                     assetB: dob?.received?.[0]?.asset_id,
-                    key: `${aEntry?.symbol ?? dob?.paid?.[0]?.asset_id}:${bEntry?.symbol ?? dob?.received?.[0]?.asset_id}`,
+                    key,
                 }));
             }
         }
