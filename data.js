@@ -1,0 +1,231 @@
+/*
+ * Data layer: bucket grid, Elasticsearch query builders, async search runner,
+ * and response parsers for pools, executed fills, and price feeds.
+ *
+ * No raw documents are downloaded. Every price series comes back from ES as
+ * four numbers per bucket (open, high, low, close).
+ */
+const OverlayData = (function () {
+    "use strict";
+
+    const ES_BASE = "https://es.bitshares.dev";
+    const ES_SEARCH = `${ES_BASE}/bitshares-*/_async_search`;
+    const TARGET_POINTS = 2000;
+    const POLL_LIMIT = 10;
+
+    // Seconds per bucket, smallest first. All sources share one grid.
+    const BUCKET_STEPS = [
+        { label: "1m", seconds: 60 },
+        { label: "5m", seconds: 300 },
+        { label: "15m", seconds: 900 },
+        { label: "30m", seconds: 1800 },
+        { label: "1h", seconds: 3600 },
+        { label: "2h", seconds: 7200 },
+        { label: "4h", seconds: 14400 },
+        { label: "6h", seconds: 21600 },
+        { label: "12h", seconds: 43200 },
+        { label: "1d", seconds: 86400 },
+        { label: "7d", seconds: 604800 },
+        { label: "30d", seconds: 2592000 },
+    ];
+
+    const PAID_AMOUNT = "operation_history.operation_result_object.data_object.paid.amount";
+    const PAID_ASSET = "operation_history.operation_result_object.data_object.paid.asset_id.keyword";
+    const RECEIVED_AMOUNT = "operation_history.operation_result_object.data_object.received.amount";
+    const PAYS_AMOUNT = "operation_history.op_object.pays.amount";
+    const PAYS_ASSET = "operation_history.op_object.pays.asset_id.keyword";
+    const RECEIVES_AMOUNT = "operation_history.op_object.receives.amount";
+    const FEED_BASE = "operation_history.op_object.feed.settlement_price.base.amount";
+    const FEED_QUOTE = "operation_history.op_object.feed.settlement_price.quote.amount";
+
+    function priceScript(debitAmount, debitAsset, creditAmount) {
+        return "if (doc['" + debitAmount + "'].size()>0 && doc['" + creditAmount + "'].size()>0)"
+            + " { double p = doc['" + debitAmount + "'].value;"
+            + " double r = doc['" + creditAmount + "'].value;"
+            + " def a = doc['" + debitAsset + "'].value;"
+            + " if (p > 0 && r > 0) {"
+            + " if (a == params.a) { emit(r / p); } else { emit(p / r); }"
+            + " } }";
+    }
+
+    const POOL_SCRIPT = priceScript(PAID_AMOUNT, PAID_ASSET, RECEIVED_AMOUNT);
+    const FILL_SCRIPT = priceScript(PAYS_AMOUNT, PAYS_ASSET, RECEIVES_AMOUNT);
+
+    function bucketInterval(startMs, stopMs) {
+        const span = Math.max(0, stopMs - startMs);
+        for (const step of BUCKET_STEPS) {
+            if (span / (step.seconds * 1000) <= TARGET_POINTS) return { ...step };
+        }
+        return { ...BUCKET_STEPS[BUCKET_STEPS.length - 1] };
+    }
+
+    function iso(ms) {
+        return new Date(ms).toISOString();
+    }
+
+    function timeFilter(grid) {
+        return {
+            range: {
+                block_data: {
+                    block_time: {
+                        format: "strict_date_optional_time",
+                        gte: iso(grid.startMs),
+                        lte: iso(grid.endMs),
+                    },
+                },
+            },
+        };
+    }
+
+    function dateHistogram(grid) {
+        return {
+            date_histogram: {
+                field: "block_data.block_time",
+                fixed_interval: grid.label,
+                min_doc_count: 0,
+                extended_bounds: { min: iso(grid.startMs), max: iso(grid.endMs) },
+            },
+        };
+    }
+
+    function ohlcAggs() {
+        return {
+            open: {
+                top_metrics: {
+                    metrics: [{ field: "px" }],
+                    sort: { "block_data.block_time": "asc" },
+                    size: 1,
+                },
+            },
+            close: {
+                top_metrics: {
+                    metrics: [{ field: "px" }],
+                    sort: { "block_data.block_time": "desc" },
+                    size: 1,
+                },
+            },
+            lo: { min: { field: "px" } },
+            hi: { max: { field: "px" } },
+            n: { value_count: { field: "px" } },
+        };
+    }
+
+    function runtimePrice(script, assetA) {
+        return {
+            px: {
+                type: "double",
+                script: { source: script, params: { a: assetA } },
+            },
+        };
+    }
+
+    function buildPoolQuery(poolId, assetA, grid) {
+        const histogram = dateHistogram(grid);
+        histogram.aggs = ohlcAggs();
+        return {
+            size: 0,
+            track_total_hits: false,
+            runtime_mappings: runtimePrice(POOL_SCRIPT, assetA),
+            query: {
+                bool: {
+                    filter: [
+                        { match: { operation_type: "63" } },
+                        { term: { "operation_history.op_object.pool.keyword": poolId } },
+                        timeFilter(grid),
+                    ],
+                },
+            },
+            aggs: { d: histogram },
+        };
+    }
+
+    function buildFillQuery(assetA, assetB, grid) {
+        const histogram = dateHistogram(grid);
+        histogram.aggs = ohlcAggs();
+        return {
+            size: 0,
+            track_total_hits: false,
+            runtime_mappings: runtimePrice(FILL_SCRIPT, assetA),
+            query: {
+                bool: {
+                    filter: [
+                        { match: { operation_type: "4" } },
+                        {
+                            bool: {
+                                should: [
+                                    { bool: { must: [
+                                        { term: { "operation_history.op_object.pays.asset_id.keyword": assetA } },
+                                        { term: { "operation_history.op_object.receives.asset_id.keyword": assetB } },
+                                    ] } },
+                                    { bool: { must: [
+                                        { term: { "operation_history.op_object.pays.asset_id.keyword": assetB } },
+                                        { term: { "operation_history.op_object.receives.asset_id.keyword": assetA } },
+                                    ] } },
+                                ],
+                                minimum_should_match: 1,
+                            },
+                        },
+                        timeFilter(grid),
+                    ],
+                },
+            },
+            aggs: { d: histogram },
+        };
+    }
+
+    function buildFeedQuery(assetId, grid) {
+        // Per-producer histograms stay sparse: expanding the full grid for up to
+        // 50 producers would return up to 100k buckets. The median is assembled
+        // on the shared grid after the response arrives.
+        return {
+            size: 0,
+            _source: false,
+            query: {
+                bool: {
+                    filter: [
+                        { match: { "operation_history.op_object.feed.settlement_price.base.asset_id": assetId } },
+                        timeFilter(grid),
+                    ],
+                },
+            },
+            aggs: {
+                by_producer: {
+                    terms: {
+                        field: "operation_history.op_object.publisher.keyword",
+                        size: 50,
+                    },
+                    aggs: {
+                        d: {
+                            date_histogram: {
+                                field: "block_data.block_time",
+                                fixed_interval: grid.label,
+                                min_doc_count: 1,
+                            },
+                            aggs: {
+                                last: {
+                                    top_hits: {
+                                        size: 1,
+                                        sort: [{ "block_data.block_time": { order: "desc" } }],
+                                        fields: [{ field: FEED_BASE }, { field: FEED_QUOTE }],
+                                        _source: false,
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+    }
+
+    return {
+        TARGET_POINTS,
+        BUCKET_STEPS,
+        bucketInterval,
+        buildPoolQuery,
+        buildFillQuery,
+        buildFeedQuery,
+    };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = OverlayData;
