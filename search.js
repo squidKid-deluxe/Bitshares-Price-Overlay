@@ -82,8 +82,8 @@ function poolMustClause(assetAId, assetBId) {
     return {
         bool: {
             must: [
-                { term: { "operation_history.operation_result_object.data_object.amount_to_sell.asset_id.keyword": assetAId } },
-                { term: { "operation_history.operation_result_object.data_object.min_to_receive.asset_id.keyword": assetBId } },
+                { term: { "operation_history.operation_result_object.data_object.paid.asset_id.keyword": assetAId } },
+                { term: { "operation_history.operation_result_object.data_object.received.asset_id.keyword": assetBId } },
             ],
         },
     };
@@ -92,7 +92,7 @@ function poolMustClause(assetAId, assetBId) {
 async function searchForPoolByAssets(assetAId, assetBId) {
     const response = await OverlayData.fetchES({
         size: 50,
-        _source: ["operation_history.op_object"],
+        _source: ["operation_history.op_object", "operation_history.operation_result_object"],
         query: {
             bool: {
                 filter: [
@@ -114,17 +114,18 @@ async function searchForPoolByAssets(assetAId, assetBId) {
     const seen = new Set();
     for (const hit of response.hits.hits) {
         const op = hit._source.operation_history.op_object;
+        const dob = hit._source.operation_history.operation_result_object?.data_object;
         if (seen.has(op.pool)) continue;
         seen.add(op.pool);
-        const aEntry = await resolveSymbolById(op.amount_to_sell?.asset_id);
-        const bEntry = await resolveSymbolById(op.min_to_receive?.asset_id);
+        const aEntry = await resolveSymbolById(dob?.paid?.[0]?.asset_id);
+        const bEntry = await resolveSymbolById(dob?.received?.[0]?.asset_id);
         results.push(searchResult(op.pool, "pools", {
             kind: "pools",
             dataType: "pool",
             poolId: op.pool,
-            assetA: op.amount_to_sell?.asset_id,
-            assetB: op.min_to_receive?.asset_id,
-            key: `${aEntry?.symbol ?? op.amount_to_sell?.asset_id}:${bEntry?.symbol ?? op.min_to_receive?.asset_id}`,
+            assetA: dob?.paid?.[0]?.asset_id,
+            assetB: dob?.received?.[0]?.asset_id,
+            key: `${aEntry?.symbol ?? dob?.paid?.[0]?.asset_id}:${bEntry?.symbol ?? dob?.received?.[0]?.asset_id}`,
         }));
     }
     return results;
@@ -166,7 +167,7 @@ async function searchForPool(term) {
             // Resolve the pool's asset pair from its swap history.
             const response = await OverlayData.fetchES({
                 size: 1,
-                _source: ["operation_history.op_object"],
+                _source: ["operation_history.op_object", "operation_history.operation_result_object"],
                 query: {
                     bool: {
                         filter: [
@@ -180,9 +181,9 @@ async function searchForPool(term) {
             let assetAId = null;
             let assetBId = null;
             if (hit) {
-                const op = hit._source.operation_history.op_object;
-                assetAId = op.amount_to_sell?.asset_id;
-                assetBId = op.min_to_receive?.asset_id;
+                const dob = hit._source.operation_history.operation_result_object?.data_object;
+                assetAId = dob?.paid?.[0]?.asset_id;
+                assetBId = dob?.received?.[0]?.asset_id;
             }
             const aEntry = assetAId ? await resolveSymbolById(assetAId) : null;
             const bEntry = assetBId ? await resolveSymbolById(assetBId) : null;
@@ -199,7 +200,7 @@ async function searchForPool(term) {
             if (!entry || !entry.id) return [];
             const response = await OverlayData.fetchES({
                 size: 50,
-                _source: ["operation_history.op_object"],
+                _source: ["operation_history.op_object", "operation_history.operation_result_object"],
                 query: {
                     bool: {
                         filter: [
@@ -207,8 +208,8 @@ async function searchForPool(term) {
                             {
                                 bool: {
                                     should: [
-                                        { term: { "operation_history.operation_result_object.data_object.amount_to_sell.asset_id.keyword": entry.id } },
-                                        { term: { "operation_history.operation_result_object.data_object.min_to_receive.asset_id.keyword": entry.id } },
+                                        { term: { "operation_history.operation_result_object.data_object.paid.asset_id.keyword": entry.id } },
+                                        { term: { "operation_history.operation_result_object.data_object.received.asset_id.keyword": entry.id } },
                                     ],
                                     minimum_should_match: 1,
                                 },
@@ -220,17 +221,18 @@ async function searchForPool(term) {
             const seen = new Set();
             for (const hit of response.hits.hits) {
                 const op = hit._source.operation_history.op_object;
+                const dob = hit._source.operation_history.operation_result_object?.data_object;
                 if (seen.has(op.pool)) continue;
                 seen.add(op.pool);
-                const aEntry = await resolveSymbolById(op.amount_to_sell?.asset_id);
-                const bEntry = await resolveSymbolById(op.min_to_receive?.asset_id);
+                const aEntry = await resolveSymbolById(dob?.paid?.[0]?.asset_id);
+                const bEntry = await resolveSymbolById(dob?.received?.[0]?.asset_id);
                 results.push(searchResult(op.pool, "pools", {
                     kind: "pools",
                     dataType: "pool",
                     poolId: op.pool,
-                    assetA: op.amount_to_sell?.asset_id,
-                    assetB: op.min_to_receive?.asset_id,
-                    key: `${aEntry?.symbol ?? op.amount_to_sell?.asset_id}:${bEntry?.symbol ?? op.min_to_receive?.asset_id}`,
+                    assetA: dob?.paid?.[0]?.asset_id,
+                    assetB: dob?.received?.[0]?.asset_id,
+                    key: `${aEntry?.symbol ?? dob?.paid?.[0]?.asset_id}:${bEntry?.symbol ?? dob?.received?.[0]?.asset_id}`,
                 }));
             }
         }
