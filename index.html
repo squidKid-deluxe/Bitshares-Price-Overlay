@@ -8,6 +8,7 @@
     <script src="https://cdn.plot.ly/plotly-3.5.0.min.js"></script>
     <link rel="stylesheet" href="main.css">
     <script src="data.js" defer></script>
+    <script src="search.js" defer></script>
     <script src="plot_spike.js" defer></script>
 </head>
 <body>
@@ -184,5 +185,147 @@
             </div>
         </aside>
     </div>
+
+<script>
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initSearchWiring);
+    } else {
+        initSearchWiring();
+    }
+
+    function initSearchWiring() {
+        (function () {
+    "use strict";
+
+    const plotBtn = document.getElementById("plotBtn");
+    const searchFields = [
+        { id: "booksSearch", popoverId: "booksResults", kind: "books", search: window.Search.searchForBook },
+        { id: "feedsSearch", popoverId: "feedsResults", kind: "feeds", search: window.Search.searchForFeed },
+        { id: "poolsSearch", popoverId: "poolsResults", kind: "pools", search: window.Search.searchForPool },
+    ];
+
+    // Debounce helper.
+    function debounce(fn, ms) {
+        let timer = null;
+        return function () {
+            const args = arguments;
+            const context = this;
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+                fn.apply(context, args);
+            }, ms);
+        };
+    }
+
+    function renderResults(popoverId, results) {
+        const popover = document.getElementById(popoverId);
+        if (!popover) return;
+        popover.innerHTML = "";
+        if (results.length === 0) {
+            popover.hidden = true;
+            return;
+        }
+        popover.hidden = false;
+        for (const result of results) {
+            const item = document.createElement("div");
+            item.className = "search-result";
+            item.textContent = result.label;
+            item.addEventListener("click", function () {
+                window.addSource(result.descriptor);
+                popover.hidden = true;
+                const input = document.getElementById(this.dataset.sourceId);
+                if (input) input.value = "";
+            });
+            item.dataset.sourceId = popoverId === "booksResults" ? "booksSearch"
+                : popoverId === "feedsResults" ? "feedsSearch"
+                : "poolsSearch";
+            popover.appendChild(item);
+        }
+    }
+
+    function hideAllPopovers() {
+        for (const s of searchFields) {
+            document.getElementById(s.popoverId).hidden = true;
+        }
+    }
+
+    // Wire search fields.
+    for (const s of searchFields) {
+        const input = document.getElementById(s.id);
+        const popover = document.getElementById(s.popoverId);
+        if (!input || !popover) continue;
+
+        input.addEventListener("input", debounce(async function () {
+            const term = this.value.trim();
+            hideAllPopovers();
+            if (!term) {
+                popover.hidden = true;
+                return;
+            }
+            try {
+                const results = await s.search(term);
+                renderResults(s.popoverId, results);
+            } catch (e) {
+                popover.hidden = true;
+            }
+        }, 500));
+
+        // Hide popover when clicking outside.
+        input.addEventListener("focus", () => { popover.hidden = false; });
+    }
+
+    document.addEventListener("click", (e) => {
+        if (!e.target.closest(".search-field")) hideAllPopovers();
+    });
+
+    // Wire range presets.
+    document.querySelectorAll("#rangePresets button[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", function () {
+            const days = { "24H": 1, "7D": 7, "30D": 30, "90D": 90, "1Y": 365 }[this.dataset.preset];
+            const now = Date.now();
+            window.setRange({ startMs: now - days * 86400 * 1000, endMs: now });
+            document.querySelectorAll("#rangePresets button[data-preset]").forEach((b) => {
+                b.classList.toggle("active", b === this);
+            });
+        });
+    });
+
+    // Wire Custom Apply.
+    document.getElementById("applyRange").addEventListener("click", () => {
+        const from = document.getElementById("rangeFrom").value;
+        const to = document.getElementById("rangeTo").value;
+        if (!from || !to) return;
+        const startMs = new Date(from).getTime();
+        const endMs = new Date(to).getTime();
+        if (endMs <= startMs) {
+            document.getElementById("rangeError").textContent = "To must be after From";
+            return;
+        }
+        document.getElementById("rangeError").textContent = "";
+        window.setRange({ startMs, endMs });
+        document.getElementById("customRangePopover").hidden = true;
+        document.getElementById("customRangeBtn").setAttribute("aria-expanded", "false");
+    });
+
+    document.getElementById("cancelRange").addEventListener("click", () => {
+        document.getElementById("customRangePopover").hidden = true;
+        document.getElementById("customRangeBtn").setAttribute("aria-expanded", "false");
+    });
+
+    document.getElementById("customRangeBtn").addEventListener("click", function () {
+        const popover = document.getElementById("customRangePopover");
+        const open = popover.hidden;
+        popover.hidden = !open;
+        this.setAttribute("aria-expanded", String(open));
+    });
+
+    // Wire Plot button.
+    plotBtn.addEventListener("click", () => {
+        plotBtn.classList.remove("dirty");
+        window.loadSources(true);
+    });
+    })();
+}
+</script>
 </body>
 </html>

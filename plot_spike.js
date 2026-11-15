@@ -29,7 +29,7 @@
     const progressLine = document.getElementById("progressLine");
     const errorBanner = document.getElementById("errorBanner");
 
-    const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false };
+    const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false, dirty: false, range: null };
     let loadToken = 0;
     let loadController = null;
 
@@ -517,7 +517,104 @@
         bindProducers(source, row);
     }
 
+    function setRange(range) {
+        state.range = range;
+    }
+
+    function addSource(descriptor) {
+        const { kind, key, dataType, assetA, assetB, poolId, assetId } = descriptor;
+        const type = kind === "books" ? "books" : kind === "feeds" ? "feeds" : "pools";
+        const color = (() => {
+            const pool = COLORS[type];
+            return pool[0] || "#d8bc27";
+        })();
+
+        const row = document.createElement("div");
+        row.className = "source-row";
+        row.dataset.type = type;
+        row.dataset.kind = dataType;
+        if (assetA) row.dataset.a = assetA;
+        if (assetB) row.dataset.b = assetB;
+        if (poolId) row.dataset.pool = poolId;
+        if (assetId) row.dataset.asset = assetId;
+
+        const icon = document.createElement("span");
+        icon.className = "source-icon";
+        icon.title = type.charAt(0).toUpperCase() + type.slice(1);
+        const iconSvg = type === "books"
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>'
+            : type === "feeds"
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>';
+        icon.innerHTML = iconSvg;
+
+        const keySpan = document.createElement("span");
+        keySpan.className = "source-key";
+        keySpan.textContent = key;
+
+        let feederCountSpan = null;
+        if (type === "feeds") {
+            feederCountSpan = document.createElement("span");
+            feederCountSpan.className = "feeder-count";
+        }
+
+        const actions = document.createElement("span");
+        actions.className = "source-actions";
+
+        const makeBtn = (className, title, aria, svg) => {
+            const btn = document.createElement("button");
+            btn.className = "icon-btn " + className;
+            btn.type = "button";
+            btn.title = title;
+            btn.setAttribute("aria-label", aria);
+            btn.innerHTML = svg;
+            return btn;
+        };
+
+        const invertSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4"/><path d="M4 7l3-3 3 3"/><path d="M17 4v16"/><path d="M14 17l3 3 3-3"/></svg>';
+        const muteSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+        const removeSvg = '&times;';
+
+        actions.appendChild(makeBtn("invert", "Invert price", "Invert price", invertSvg));
+        actions.appendChild(makeBtn("mute", "Hide trace", "Hide trace", muteSvg));
+        actions.appendChild(makeBtn("remove", "Remove source", "Remove source", removeSvg));
+
+        row.appendChild(icon);
+        row.appendChild(keySpan);
+        if (feederCountSpan) row.appendChild(feederCountSpan);
+        row.appendChild(actions);
+
+        const sourceList = document.getElementById("sourcesBar").querySelector(".source-list");
+        sourceList.appendChild(row);
+
+        const source = {
+            row,
+            type,
+            kind: dataType,
+            key,
+            assetA,
+            assetB,
+            assetId,
+            poolId,
+            inverted: false,
+            muted: false,
+            color,
+            data: null,
+            producers: [],
+        };
+
+        state.sources.push(source);
+        state.dirty = true;
+        document.getElementById("plotBtn").classList.add("dirty");
+
+        bindRow(source, row);
+    }
+
     async function load(bypassCache) {
+        if (state.dirty) {
+            state.dirty = false;
+            document.getElementById("plotBtn").classList.remove("dirty");
+        }
         const token = loadToken + 1;
         loadToken = token;
         if (loadController) loadController.abort();
@@ -530,7 +627,7 @@
 
         const sources = state.sources.slice();
         const now = Date.now();
-        const range = { startMs: now - RANGE_MS, endMs: now };
+        const range = state.range || { startMs: now - RANGE_MS, endMs: now };
         const failures = [];
 
         try {
@@ -631,4 +728,8 @@
     });
 
     load(false);
+
+    window.addSource = addSource;
+    window.setRange = setRange;
+    window.loadSources = load;
 })();
