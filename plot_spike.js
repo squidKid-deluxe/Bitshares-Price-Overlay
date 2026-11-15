@@ -577,12 +577,6 @@
         keySpan.className = "source-key";
         keySpan.textContent = displayKey;
 
-        let feederCountSpan = null;
-        if (type === "feeds") {
-            feederCountSpan = document.createElement("span");
-            feederCountSpan.className = "feeder-count";
-        }
-
         const actions = document.createElement("span");
         actions.className = "source-actions";
 
@@ -600,20 +594,24 @@
         const muteSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
         const removeSvg = '&times;';
 
-        actions.appendChild(makeBtn("invert", "Invert price", "Invert price", invertSvg));
-        actions.appendChild(makeBtn("mute", "Hide trace", "Hide trace", muteSvg));
         if (type === "feeds") {
             const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
             const expandBtn = makeBtn("expand", "Show price feeders", "Show price feeders", expandSvg);
             expandBtn.setAttribute("aria-expanded", "false");
             expandBtn.setAttribute("aria-controls", `producersFeed${producerListCount}`);
             actions.appendChild(expandBtn);
+
+            const feederCountSpan = document.createElement("span");
+            feederCountSpan.className = "feeder-count";
+            actions.appendChild(feederCountSpan);
         }
+
+        actions.appendChild(makeBtn("invert", "Invert price", "Invert price", invertSvg));
+        actions.appendChild(makeBtn("mute", "Hide trace", "Hide trace", muteSvg));
         actions.appendChild(makeBtn("remove", "Remove source", "Remove source", removeSvg));
 
         row.appendChild(icon);
         row.appendChild(keySpan);
-        if (feederCountSpan) row.appendChild(feederCountSpan);
         row.appendChild(actions);
 
         const sourceList = document.getElementById("sourcesBar").querySelector(".source-list");
