@@ -51,6 +51,59 @@ const OverlayData = (function () {
     const POOL_SCRIPT = priceScript(PAID_AMOUNT, PAID_ASSET, RECEIVED_AMOUNT);
     const FILL_SCRIPT = priceScript(PAYS_AMOUNT, PAYS_ASSET, RECEIVES_AMOUNT);
 
+    const cache = new Map();
+
+    async function request(url, body, signal, method) {
+        const response = await fetch(url, {
+            method: method || "POST",
+            headers: { "Content-Type": "application/json" },
+            body: body ? JSON.stringify(body) : undefined,
+            signal,
+        });
+        if (!response.ok) {
+            const detail = await response.text().catch(() => "");
+            throw new Error(`Elasticsearch HTTP ${response.status}${detail ? `: ${detail.slice(0, 400)}` : ""}`);
+        }
+        return response.json();
+    }
+
+    async function execute(body, signal) {
+        let wrapper;
+        try {
+            wrapper = await request(`${ES_SEARCH}?wait_for_completion_timeout=30s`, body, signal);
+        } catch (error) {
+            if (signal && signal.aborted) throw error;
+            wrapper = await request(`${ES_SEARCH}?wait_for_completion_timeout=30s`, body, signal);
+        }
+
+        for (let poll = 0; wrapper && wrapper.is_running && poll < POLL_LIMIT; poll += 1) {
+            wrapper = await request(
+                `${ES_BASE}/_async_search/${encodeURIComponent(wrapper.id)}?wait_for_completion_timeout=60s`,
+                null,
+                signal,
+                "GET",
+            );
+        }
+
+        if (!wrapper || !wrapper.response) throw new Error("Elasticsearch returned no response");
+        if (wrapper.is_running) throw new Error("Elasticsearch query is still running");
+        if (wrapper.response.timed_out) throw new Error("Elasticsearch query timed out");
+        return wrapper.response;
+    }
+
+    async function runSearch(body, options) {
+        const opts = options || {};
+        const key = JSON.stringify(body);
+        if (!opts.bypassCache && cache.has(key)) return cache.get(key);
+        const response = await execute(body, opts.signal);
+        cache.set(key, response);
+        return response;
+    }
+
+    function clearCache() {
+        cache.clear();
+    }
+
     function bucketInterval(startMs, stopMs) {
         const span = Math.max(0, stopMs - startMs);
         for (const step of BUCKET_STEPS) {
@@ -66,12 +119,10 @@ const OverlayData = (function () {
     function timeFilter(grid) {
         return {
             range: {
-                block_data: {
-                    block_time: {
-                        format: "strict_date_optional_time",
-                        gte: iso(grid.startMs),
-                        lte: iso(grid.endMs),
-                    },
+                "block_data.block_time": {
+                    format: "strict_date_optional_time",
+                    gte: iso(grid.startMs),
+                    lte: iso(grid.endMs),
                 },
             },
         };
@@ -225,6 +276,8 @@ const OverlayData = (function () {
         buildPoolQuery,
         buildFillQuery,
         buildFeedQuery,
+        runSearch,
+        clearCache,
     };
 })();
 
