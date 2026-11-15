@@ -561,9 +561,11 @@ button {
 }
 
 .source-row {
+    --trace-color: #8b98a9;
+    --trace-glow: rgba(139, 152, 169, 0.4);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     width: 100%;
     min-width: 0;
     height: 42px;
@@ -571,10 +573,17 @@ button {
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel-2);
+    transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .source-row:hover {
-    border-color: #3a4a63;
+    border-color: var(--trace-color);
+    background: #18222f;
+    box-shadow: 0 0 16px -2px var(--trace-glow);
+}
+
+.source-row:hover .source-icon {
+    box-shadow: 0 0 10px var(--trace-glow);
 }
 
 .source-icon {
@@ -615,17 +624,31 @@ button {
     font-weight: 550;
 }
 
+/* Feeder count on feed rows: plain number, only shown when useful */
+.feeder-count {
+    flex: none;
+    color: var(--faint);
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+}
+
+.feeder-count.empty {
+    color: var(--red);
+}
+
 .source-actions {
     display: flex;
     align-items: center;
-    gap: 1px;
+    gap: 0;
     flex: none;
 }
 
 .icon-btn {
     display: grid;
     place-items: center;
-    width: 26px;
+    width: 24px;
     height: 26px;
     padding: 0;
     border: 0;
@@ -661,6 +684,82 @@ button {
 .icon-btn.remove:hover {
     color: var(--red);
     background: rgba(255, 95, 109, 0.1);
+}
+
+.icon-btn.expand svg {
+    transition: transform 0.15s ease;
+}
+
+.icon-btn.expand[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+/* Price feeders inside a feed source */
+.producer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: -3px 0 4px 18px;
+    padding-left: 12px;
+    border-left: 1px solid var(--line);
+}
+
+.producer-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 0 4px 0 8px;
+    border-radius: 6px;
+}
+
+.producer-row:hover {
+    background: #16202c;
+}
+
+.producer-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.producer-toggle {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--faint);
+}
+
+.producer-toggle svg {
+    width: 13px;
+    height: 13px;
+}
+
+.producer-toggle:hover {
+    color: var(--text);
+    background: #1e2836;
+}
+
+.producer-toggle.active {
+    color: var(--muted);
+}
+
+.producer-row.muted {
+    opacity: 0.5;
+}
+
+.producer-row.muted .producer-name {
+    text-decoration: line-through;
 }
 
 .source-row.inverted .source-key {

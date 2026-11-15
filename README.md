@@ -10,7 +10,8 @@ Mockup plus a synthetic plotting spike. `index.html` and `main.css` define the l
 
 - One chart, many traces: add books, feeds, or pools by token pair (e.g. `BTS:HONEST`, `HONEST.BTC`).
 - Left sidebar: range controls at the top (presets 24H / 7D / 30D / 90D / 1Y, custom From/To, Plot), then three vertically separated source sections — Books, Feeds, and Pools — each with its own search field.
-- Right sidebar: a fixed-width vertical list of the chosen sources, each row with a type icon and invert, mute/hide, and remove buttons.
+- Right sidebar: a fixed-width vertical list of the chosen sources, each row with a type icon and invert, mute/hide, and remove buttons. Row hover brightens that source's trace in the plot.
+- Feed rows expand to list their price feeders, each with an independent mute toggle. The feed trace is the median of its unmuted feeders.
 - Center: the source count, a candle/line style switch, Refresh, and a plot that fills the remaining area.
 - Each added source becomes its own color-coded candlestick trace, rebased to 100 at the start of the range so different quote units can share one axis.
 - Pool rows always show `base:quote`; duplicates are disambiguated with the pool ID in parentheses. See `AGENTS.md`.

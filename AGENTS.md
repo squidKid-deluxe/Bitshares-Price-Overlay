@@ -32,6 +32,9 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - The icon shape identifies the type (book, feed, pool). Its color is the source's trace color (hues grouped by type). It carries no text label.
 - Actions: invert (swap base and quote), mute/hide (keep the source but drop it from the plot), and remove.
 - Inverted and muted are independent states. An inverted row highlights its key and its invert button; a muted row dims and strikes through its key.
+- Hovering or focusing a row brightens that source's trace and dims the others. The row border and icon also glow in the trace color.
+- Feed rows have an expand control. Expanding reveals one row per price feeder (producer), each with its own mute toggle. The feed is one trace built from the median of its unmuted feeders, not one trace per feeder. Muting every feeder removes the feed trace while leaving the source row in place.
+- A feed row carries a small feeder count after the key: `3` when every feeder is active, `2/3` when some are muted, and `0/3` in red when none are active. Keep it plain text, not another badge, so the row does not get crowded.
 - The left sidebar's search fields add sources; the right sidebar manages sources already added. Do not put remove/invert/mute controls into the left sidebar.
 
 ## Plot spike
@@ -45,6 +48,8 @@ Overlay rules learned from the spike:
 - Rebase every source to 100 at the start of the range (`100 * value / firstOpen`). Sources can be quoted in different units (HONEST/BTS, HONEST/BTC), so raw prices cannot share a y axis. Native prices are only valid when every source shares the same quote asset.
 - Apply inversion before rebasing.
 - Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
+- Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover.
+- Feed sources are synthetic groups of producers. The feed trace is the median of the unmuted producers' OHLC values per bucket; a producer toggle reaggregates and redraws.
 - Turn off the Plotly legend and the x-axis rangeslider. The right sidebar is the legend; the rangeslider steals plot height.
 - Candles get unreadable past roughly three or four overlaid sources. The Style switch offers close-price lines as the fallback.
 - Plotly candlesticks are SVG. Cap the bucket count per source (roughly a few hundred candles) or switch to lines; thousands of candles per source will stall the page.

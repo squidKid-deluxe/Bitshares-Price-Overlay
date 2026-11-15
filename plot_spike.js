@@ -4,7 +4,8 @@
  *
  * One candlestick trace per source. Every source is rebased to 100 at the
  * start of the range, so sources quoted in different units still share one
- * y-axis. Right-sidebar rows control invert / mute / remove.
+ * y-axis. Right-sidebar rows control invert / mute / remove. Hovering a row
+ * brightens its trace. Feed rows expand to show individual price feeders.
  */
 (function () {
     "use strict";
@@ -21,13 +22,13 @@
         pools: ["#c79bff", "#a974f0"],
     };
 
-    // Spread and per-bar noise differ a little so the lines are not identical.
+    // Spread and per-bar noise differ a little so the sources are not identical.
     const SOURCE_SPECS = [
-        { key: "BTS:HONEST", type: "books", vol: 0.0038, drift: 0.00045, spread: 0.006 },
-        { key: "HONEST.USD:BTS", type: "books", vol: 0.0042, drift: 0.00035, spread: 0.007 },
-        { key: "HONEST.BTC", type: "feeds", vol: 0.0029, drift: 0.00050, spread: 0.005 },
-        { key: "HONEST.USD", type: "feeds", vol: 0.0046, drift: 0.00030, spread: 0.008 },
-        { key: "BTS:HONEST", type: "pools", vol: 0.0024, drift: 0.00040, spread: 0.004 },
+        { key: "BTS:HONEST", type: "books", vol: 0.0038, spread: 0.006 },
+        { key: "HONEST.USD:BTS", type: "books", vol: 0.0042, spread: 0.007 },
+        { key: "HONEST.BTC", type: "feeds", vol: 0.0029, spread: 0.005, producers: ["xeroc", "bhuz", "dele-puppy"] },
+        { key: "HONEST.USD", type: "feeds", vol: 0.0046, spread: 0.008, producers: ["xeroc", "zen", "openledger"] },
+        { key: "BTS:HONEST", type: "pools", vol: 0.0024, spread: 0.004 },
     ];
 
     function mulberry32(seed) {
@@ -44,17 +45,20 @@
         return (rand() + rand() + rand() - 1.5) * 2;
     }
 
-    function generateSeries(seed, spec) {
-        const rand = mulberry32(seed * 977 + 13);
-        const start = Date.UTC(2026, 10, 8, 0, 0, 0);
+    function buildMarket(rand) {
         const market = [0];
-
         for (let i = 1; i < BAR_COUNT; i += 1) {
             market.push(market[i - 1] + gaussian(rand) * 0.006);
         }
+        return market;
+    }
 
+    function generateSeries(market, seed, spec) {
+        const rand = mulberry32(seed);
+        const start = Date.UTC(2026, 10, 8, 0, 0, 0);
         let previous = 100;
         const candles = [];
+
         for (let i = 0; i < BAR_COUNT; i += 1) {
             const open = previous;
             const close = 100 * Math.exp(market[i] + gaussian(rand) * spec.vol);
@@ -65,6 +69,28 @@
         }
 
         return candles;
+    }
+
+    function median(values) {
+        const sorted = values.slice().sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    function aggregateFeed(source) {
+        const active = source.producers.filter((producer) => !producer.muted && producer.candles);
+        if (!active.length) {
+            source.candles = null;
+            return;
+        }
+
+        source.candles = active[0].candles.map((candle, index) => ({
+            t: candle.t,
+            open: median(active.map((producer) => producer.candles[index].open)),
+            high: median(active.map((producer) => producer.candles[index].high)),
+            low: median(active.map((producer) => producer.candles[index].low)),
+            close: median(active.map((producer) => producer.candles[index].close)),
+        }));
     }
 
     function invert(candle) {
@@ -78,14 +104,15 @@
     }
 
     function candlesFor(source) {
+        if (!source.candles || !source.candles.length) return [];
         const raw = source.inverted ? source.candles.map(invert) : source.candles;
         const base = raw[0].open;
-        return raw.map((c) => ({
-            t: c.t,
-            open: (100 * c.open) / base,
-            high: (100 * c.high) / base,
-            low: (100 * c.low) / base,
-            close: (100 * c.close) / base,
+        return raw.map((candle) => ({
+            t: candle.t,
+            open: (100 * candle.open) / base,
+            high: (100 * candle.high) / base,
+            low: (100 * candle.low) / base,
+            close: (100 * candle.close) / base,
         }));
     }
 
@@ -100,7 +127,11 @@
     const state = {
         seed: 1,
         style: "candles",
-        sources: SOURCE_SPECS.map((spec, index) => ({ ...spec, candles: null })),
+        sources: SOURCE_SPECS.map((spec) => ({
+            ...spec,
+            candles: null,
+            producers: (spec.producers || []).map((name) => ({ name, muted: false, candles: null })),
+        })),
     };
 
     const plotArea = document.getElementById("plotArea");
@@ -109,26 +140,37 @@
     const sourceCount = document.querySelector(".sources-count");
 
     function regenerate() {
+        const market = buildMarket(mulberry32(state.seed * 977 + 13));
         state.sources.forEach((source, index) => {
-            source.candles = generateSeries(state.seed + index * 101, source);
+            if (source.type === "feeds") {
+                source.producers.forEach((producer, producerIndex) => {
+                    producer.candles = generateSeries(
+                        market,
+                        state.seed + index * 101 + producerIndex * 37,
+                        source,
+                    );
+                });
+                aggregateFeed(source);
+            } else {
+                source.candles = generateSeries(market, state.seed + index * 101, source);
+            }
         });
     }
 
     function buildTraces() {
         return state.sources.map((source) => {
             const candles = candlesFor(source);
-            const x = candles.map((c) => new Date(c.t));
-            const hover = `${source.key}<br>%{x|%b %d, %H:%M}<br>`
-                + "O %{open:.2f}  H %{high:.2f}  L %{low:.2f}  C %{close:.2f}<extra></extra>";
+            const x = candles.map((candle) => new Date(candle.t));
+            const visible = !source.muted && candles.length > 0;
 
             if (state.style === "lines") {
                 return {
                     type: "scatter",
                     mode: "lines",
                     x,
-                    y: candles.map((c) => c.close),
+                    y: candles.map((candle) => candle.close),
                     name: source.key,
-                    visible: source.muted ? false : true,
+                    visible,
                     line: { color: source.color, width: 2 },
                     hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.2f}<extra></extra>`,
                 };
@@ -137,12 +179,12 @@
             return {
                 type: "candlestick",
                 x,
-                open: candles.map((c) => c.open),
-                high: candles.map((c) => c.high),
-                low: candles.map((c) => c.low),
-                close: candles.map((c) => c.close),
+                open: candles.map((candle) => candle.open),
+                high: candles.map((candle) => candle.high),
+                low: candles.map((candle) => candle.low),
+                close: candles.map((candle) => candle.close),
                 name: source.key,
-                visible: source.muted ? false : true,
+                visible,
                 increasing: {
                     line: { color: source.color, width: 1 },
                     fillcolor: rgba(source.color, 0.34),
@@ -152,7 +194,8 @@
                     fillcolor: rgba(source.color, 0.1),
                 },
                 whiskerwidth: 0.35,
-                hovertemplate: hover,
+                hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>`
+                    + "O %{open:.2f}  H %{high:.2f}  L %{low:.2f}  C %{close:.2f}<extra></extra>",
             };
         });
     }
@@ -165,7 +208,12 @@
         plotArea.hidden = count === 0;
         if (count === 0) return;
 
-        Plotly.react(plotArea, buildTraces(), {
+        const traces = buildTraces();
+        traces.forEach((trace, index) => {
+            state.sources[index]._index = index;
+        });
+
+        Plotly.react(plotArea, traces, {
             showlegend: false,
             hovermode: "closest",
             dragmode: "pan",
@@ -202,16 +250,119 @@
         });
     }
 
+    function restyleHighlight(source) {
+        if (!plotArea.data || source.muted || !source.candles || source._index === undefined) return;
+        const indices = state.sources.map((item) => item._index);
+
+        if (state.style === "lines") {
+            Plotly.restyle(plotArea, {
+                "line.width": state.sources.map((item) => (item === source ? 3.5 : 1.4)),
+                "line.color": state.sources.map((item) => rgba(item.color, item === source ? 1 : 0.2)),
+            }, indices);
+            return;
+        }
+
+        Plotly.restyle(plotArea, {
+            "increasing.fillcolor": state.sources.map((item) => rgba(item.color, item === source ? 0.6 : 0.06)),
+            "decreasing.fillcolor": state.sources.map((item) => rgba(item.color, item === source ? 0.32 : 0.02)),
+            "increasing.line.color": state.sources.map((item) => rgba(item.color, item === source ? 1 : 0.28)),
+            "decreasing.line.color": state.sources.map((item) => rgba(item.color, item === source ? 0.95 : 0.28)),
+            "increasing.line.width": state.sources.map((item) => (item === source ? 2 : 1)),
+            "decreasing.line.width": state.sources.map((item) => (item === source ? 2 : 1)),
+        }, indices);
+    }
+
+    function restyleNormal() {
+        if (!plotArea.data) return;
+        const indices = state.sources.map((item) => item._index);
+
+        if (state.style === "lines") {
+            Plotly.restyle(plotArea, {
+                "line.width": state.sources.map(() => 2),
+                "line.color": state.sources.map((item) => item.color),
+            }, indices);
+            return;
+        }
+
+        Plotly.restyle(plotArea, {
+            "increasing.fillcolor": state.sources.map((item) => rgba(item.color, 0.34)),
+            "decreasing.fillcolor": state.sources.map((item) => rgba(item.color, 0.1)),
+            "increasing.line.color": state.sources.map((item) => item.color),
+            "decreasing.line.color": state.sources.map((item) => rgba(item.color, 0.95)),
+            "increasing.line.width": state.sources.map(() => 1),
+            "decreasing.line.width": state.sources.map(() => 1),
+        }, indices);
+    }
+
+    function updateFeederCount(source) {
+        if (!source.feederCount) return;
+        const total = source.producers.length;
+        const active = source.producers.filter((producer) => !producer.muted).length;
+        source.feederCount.textContent = active === total ? String(total) : `${active}/${total}`;
+        source.feederCount.classList.toggle("empty", active === 0);
+        source.feederCount.title = `${active} of ${total} price feeders active`;
+    }
+
+    function bindProducers(source, row) {
+        const expandBtn = row.querySelector(".icon-btn.expand");
+        if (!expandBtn) return;
+
+        const list = document.getElementById(expandBtn.getAttribute("aria-controls"));
+        if (!list) return;
+        source.producersEl = list;
+        source.feederCount = row.querySelector(".feeder-count");
+        updateFeederCount(source);
+
+        expandBtn.addEventListener("click", () => {
+            const open = expandBtn.getAttribute("aria-expanded") === "true";
+            expandBtn.setAttribute("aria-expanded", String(!open));
+            expandBtn.title = open ? "Show price feeders" : "Hide price feeders";
+            expandBtn.setAttribute("aria-label", expandBtn.title);
+            list.hidden = open;
+        });
+
+        [...list.querySelectorAll(".producer-row")].forEach((producerRow, index) => {
+            const producer = source.producers[index];
+            if (!producer) return;
+            producer.row = producerRow;
+
+            const toggle = producerRow.querySelector(".producer-toggle");
+            toggle.addEventListener("click", () => {
+                producer.muted = !producer.muted;
+                producerRow.classList.toggle("muted", producer.muted);
+                toggle.classList.toggle("active", producer.muted);
+                toggle.setAttribute("aria-pressed", String(producer.muted));
+                toggle.innerHTML = producer.muted ? EYE_OFF : EYE;
+                toggle.title = producer.muted
+                    ? `Unmute ${producer.name} feed`
+                    : `Mute ${producer.name} feed`;
+                aggregateFeed(source);
+                updateFeederCount(source);
+                render();
+            });
+        });
+    }
+
     function bindRow(source, row) {
         source.row = row;
         source.inverted = row.classList.contains("inverted");
         source.muted = row.classList.contains("muted");
         source.color = COLORS[source.type].shift() || "#d8bc27";
+        source._index = undefined;
+
+        row.title = source.key;
+        row.style.setProperty("--trace-color", source.color);
+        row.style.setProperty("--trace-glow", rgba(source.color, 0.42));
         row.querySelector(".source-icon").style.color = source.color;
 
         const invertBtn = row.querySelector(".icon-btn.invert");
         const muteBtn = row.querySelector(".icon-btn.mute");
         const removeBtn = row.querySelector(".icon-btn.remove");
+
+        row.addEventListener("mouseenter", () => restyleHighlight(source));
+        row.addEventListener("mouseleave", restyleNormal);
+        row.addEventListener("focusin", () => restyleHighlight(source));
+        row.addEventListener("focusout", restyleNormal);
 
         invertBtn.addEventListener("click", () => {
             source.inverted = !source.inverted;
@@ -234,9 +385,12 @@
 
         removeBtn.addEventListener("click", () => {
             state.sources = state.sources.filter((item) => item !== source);
+            if (source.producersEl) source.producersEl.remove();
             row.remove();
             render();
         });
+
+        bindProducers(source, row);
     }
 
     const rows = document.querySelectorAll("#sourcesBar .source-row");
