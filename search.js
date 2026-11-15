@@ -245,6 +245,15 @@ async function searchForPool(term) {
     return results;
 }
 
+async function searchAll(term) {
+    const [books, feeds, pools] = await Promise.all([
+        searchForBook(term).catch(() => []),
+        searchForFeed(term).catch(() => []),
+        searchForPool(term).catch(() => []),
+    ]);
+    return { books, feeds, pools };
+}
+
 if (typeof window !== "undefined") {
     window.Search = {
         resolveSymbol,
@@ -252,6 +261,7 @@ if (typeof window !== "undefined") {
         searchForBook,
         searchForFeed,
         searchForPool,
+        searchAll,
     };
 }
 if (typeof module !== "undefined" && module.exports) {
@@ -261,5 +271,6 @@ if (typeof module !== "undefined" && module.exports) {
         searchForBook,
         searchForFeed,
         searchForPool,
+        searchAll,
     };
 }
