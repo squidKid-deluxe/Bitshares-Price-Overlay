@@ -421,6 +421,35 @@ const OverlayData = (function () {
         });
     }
 
+    function computeMedianSeries(seriesByProducer, grid, lifetimeSec, minimumFeeds) {
+        // Ported from feed-graph-js: upper median across producers whose last
+        // publish is within lifetimeSec; requires minimumFeeds producers.
+        const entries = Object.entries(seriesByProducer || {})
+            .map(([producer, points]) => ({
+                producer,
+                points: (points || []).slice().sort((a, b) => a.t - b.t),
+                ptr: -1,
+            }));
+        const life = Number.isFinite(lifetimeSec) ? lifetimeSec : Infinity;
+        const min = Math.max(1, Number.isFinite(minimumFeeds) ? minimumFeeds : 1);
+
+        return grid.map((t) => {
+            const prices = [];
+            for (const entry of entries) {
+                while (entry.ptr + 1 < entry.points.length && entry.points[entry.ptr + 1].t <= t) {
+                    entry.ptr += 1;
+                }
+                const point = entry.ptr >= 0 ? entry.points[entry.ptr] : null;
+                if (point && t - point.t < life && Number.isFinite(point.price) && point.price > 0) {
+                    prices.push(point.price);
+                }
+            }
+            if (prices.length < min) return null;
+            prices.sort((a, b) => a - b);
+            return { t, price: prices[Math.floor(prices.length / 2)] };
+        });
+    }
+
     async function fetchSource(source, range, options) {
         const interval = bucketInterval(range.startMs, range.endMs);
         const step = interval.seconds * 1000;
@@ -464,6 +493,7 @@ const OverlayData = (function () {
         fetchPrecisions,
         gridKeys,
         median,
+        computeMedianSeries,
     };
 })();
 
