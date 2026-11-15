@@ -30,6 +30,7 @@
     const errorBanner = document.getElementById("errorBanner");
 
     const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false, dirty: false, range: null };
+    let producerListCount = 0;
     let loadToken = 0;
     let loadController = null;
 
@@ -588,6 +589,13 @@
 
         actions.appendChild(makeBtn("invert", "Invert price", "Invert price", invertSvg));
         actions.appendChild(makeBtn("mute", "Hide trace", "Hide trace", muteSvg));
+        if (type === "feeds") {
+            const expandSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+            const expandBtn = makeBtn("expand", "Show price feeders", "Show price feeders", expandSvg);
+            expandBtn.setAttribute("aria-expanded", "false");
+            expandBtn.setAttribute("aria-controls", `producersFeed${producerListCount}`);
+            actions.appendChild(expandBtn);
+        }
         actions.appendChild(makeBtn("remove", "Remove source", "Remove source", removeSvg));
 
         row.appendChild(icon);
@@ -597,6 +605,15 @@
 
         const sourceList = document.getElementById("sourcesBar").querySelector(".source-list");
         sourceList.appendChild(row);
+
+        if (type === "feeds") {
+            const list = document.createElement("div");
+            list.id = `producersFeed${producerListCount}`;
+            list.className = "producer-list";
+            list.hidden = true;
+            sourceList.appendChild(list);
+            producerListCount += 1;
+        }
 
         const source = {
             row,
