@@ -28,6 +28,7 @@
 
     const state = { style: "candles", sources: [], loaded: false };
     let loadToken = 0;
+    let loadController = null;
 
     function rgba(hex, alpha) {
         const value = parseInt(hex.slice(1), 16);
@@ -35,10 +36,6 @@
         const g = (value >> 8) & 255;
         const b = value & 255;
         return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    }
-
-    function median(values) {
-        return OverlayData.median(values);
     }
 
     function readSources() {
@@ -98,7 +95,7 @@
             if (!candle) return null;
             return source.inverted ? invertCandle(candle) : candle;
         });
-        const first = oriented.find((candle) => candle && Number.isFinite(candle.o));
+        const first = oriented.find((candle) => candle && Number.isFinite(candle.o) && candle.o > 0);
         if (!first) return [];
 
         return oriented.map((candle) => (candle ? {
@@ -114,19 +111,7 @@
         if (!source.data || !source.data.grid) return [];
         const active = source.producers.filter((producer) => !producer.muted && producer.samples.length);
         if (!active.length) return [];
-
-        const byTime = new Map();
-        for (const producer of active) {
-            for (const sample of producer.samples) {
-                if (!byTime.has(sample.t)) byTime.set(sample.t, []);
-                byTime.get(sample.t).push(sample.price);
-            }
-        }
-
-        return OverlayData.gridKeys(source.data.grid).map((t) => {
-            const values = byTime.get(t);
-            return { t, price: values ? median(values) : null };
-        });
+        return OverlayData.medianSeries(active, source.data.grid);
     }
 
     function pointsFor(source) {
@@ -139,7 +124,7 @@
                 ? (source.inverted ? 1 / point.price : point.price)
                 : null,
         }));
-        const first = oriented.find((point) => Number.isFinite(point.price));
+        const first = oriented.find((point) => Number.isFinite(point.price) && point.price > 0);
         if (!first) return [];
 
         return oriented.map((point) => ({
@@ -223,7 +208,7 @@
         emptyState.hidden = count !== 0 && !noData;
         emptyState.textContent = count === 0
             ? "Add a price source from books, feeds, or pools to begin"
-            : "No trades in this range";
+            : "No data in this range";
         plotArea.hidden = count === 0 || noData;
         if (count === 0) return;
 
@@ -270,51 +255,65 @@
     }
 
     function restyleHighlight(source) {
-        if (!plotArea.data || source.muted || source._index === undefined) return;
-        const indices = state.sources.map((item) => item._index);
+        if (!plotArea.data || source.muted) return;
 
-        if (state.style === "lines" || source.kind === "feed") {
+        const lines = state.sources.filter((item) => item._index !== undefined
+            && (item.kind === "feed" || state.style === "lines"));
+        if (lines.length) {
             Plotly.restyle(plotArea, {
-                "line.width": state.sources.map((item) => (item === source ? 3.5 : 1.4)),
-                "line.color": state.sources.map((item) => rgba(item.color, item === source ? 1 : 0.2)),
-            }, indices);
-            return;
+                "line.width": lines.map((item) => (item === source ? 3.5 : 1.4)),
+                "line.color": lines.map((item) => rgba(item.color, item === source ? 1 : 0.2)),
+            }, lines.map((item) => item._index));
         }
 
-        Plotly.restyle(plotArea, {
-            "increasing.fillcolor": state.sources.map((item) => rgba(item.color, item === source ? 0.6 : 0.06)),
-            "decreasing.fillcolor": state.sources.map((item) => rgba(item.color, item === source ? 0.32 : 0.02)),
-            "increasing.line.color": state.sources.map((item) => rgba(item.color, item === source ? 1 : 0.28)),
-            "decreasing.line.color": state.sources.map((item) => rgba(item.color, item === source ? 0.95 : 0.28)),
-            "increasing.line.width": state.sources.map((item) => (item === source ? 2 : 1)),
-            "decreasing.line.width": state.sources.map((item) => (item === source ? 2 : 1)),
-        }, indices);
+        const candles = state.sources.filter((item) => item._index !== undefined
+            && item.kind !== "feed" && state.style !== "lines");
+        if (candles.length) {
+            Plotly.restyle(plotArea, {
+                "increasing.fillcolor": candles.map((item) => rgba(item.color, item === source ? 0.6 : 0.06)),
+                "decreasing.fillcolor": candles.map((item) => rgba(item.color, item === source ? 0.32 : 0.02)),
+                "increasing.line.color": candles.map((item) => rgba(item.color, item === source ? 1 : 0.28)),
+                "decreasing.line.color": candles.map((item) => rgba(item.color, item === source ? 0.95 : 0.28)),
+                "increasing.line.width": candles.map((item) => (item === source ? 2 : 1)),
+                "decreasing.line.width": candles.map((item) => (item === source ? 2 : 1)),
+            }, candles.map((item) => item._index));
+        }
     }
 
     function restyleNormal() {
         if (!plotArea.data) return;
-        const indices = state.sources.map((item) => item._index);
 
-        if (state.style === "lines") {
+        const lines = state.sources.filter((item) => item._index !== undefined
+            && (item.kind === "feed" || state.style === "lines"));
+        if (lines.length) {
             Plotly.restyle(plotArea, {
-                "line.width": state.sources.map(() => 2),
-                "line.color": state.sources.map((item) => item.color),
-            }, indices);
-            return;
+                "line.width": lines.map(() => 2),
+                "line.color": lines.map((item) => item.color),
+            }, lines.map((item) => item._index));
         }
 
-        Plotly.restyle(plotArea, {
-            "increasing.fillcolor": state.sources.map((item) => rgba(item.color, 0.34)),
-            "decreasing.fillcolor": state.sources.map((item) => rgba(item.color, 0.1)),
-            "increasing.line.color": state.sources.map((item) => item.color),
-            "decreasing.line.color": state.sources.map((item) => rgba(item.color, 0.95)),
-            "increasing.line.width": state.sources.map(() => 1),
-            "decreasing.line.width": state.sources.map(() => 1),
-        }, indices);
+        const candles = state.sources.filter((item) => item._index !== undefined
+            && item.kind !== "feed" && state.style !== "lines");
+        if (candles.length) {
+            Plotly.restyle(plotArea, {
+                "increasing.fillcolor": candles.map((item) => rgba(item.color, 0.34)),
+                "decreasing.fillcolor": candles.map((item) => rgba(item.color, 0.1)),
+                "increasing.line.color": candles.map((item) => item.color),
+                "decreasing.line.color": candles.map((item) => rgba(item.color, 0.95)),
+                "increasing.line.width": candles.map(() => 1),
+                "decreasing.line.width": candles.map(() => 1),
+            }, candles.map((item) => item._index));
+        }
     }
 
     function updateFeederCount(source) {
         if (!source.feederCount) return;
+        if (!state.loaded) {
+            source.feederCount.textContent = "";
+            source.feederCount.title = "";
+            source.feederCount.classList.remove("empty");
+            return;
+        }
         const total = source.producers.length;
         const active = source.producers.filter((producer) => !producer.muted).length;
         if (!total) {
@@ -435,33 +434,62 @@
     async function load(bypassCache) {
         const token = loadToken + 1;
         loadToken = token;
+        if (loadController) loadController.abort();
+        const controller = new AbortController();
+        loadController = controller;
+        const timeout = setTimeout(() => controller.abort(), 120000);
+
         errorBanner.hidden = true;
         progressLine.style.width = "35%";
 
         const sources = state.sources.slice();
-        const range = { startMs: Date.now() - RANGE_MS, endMs: Date.now() };
+        const now = Date.now();
+        const range = { startMs: now - RANGE_MS, endMs: now };
+        const failures = [];
 
-        try {
-            await mapLimit(sources, 4, async (source) => {
-                const data = await OverlayData.fetchSource(source, range, { bypassCache });
-                if (token !== loadToken) return;
-                source.data = data;
-                source.producers = (data.producers || []).map((producer) => ({ ...producer, muted: false }));
-                if (source.row.isConnected) buildProducerList(source);
-            });
+        await mapLimit(sources, 4, async (source) => {
             if (token !== loadToken) return;
+            try {
+                const data = await OverlayData.fetchSource(source, range, {
+                    bypassCache,
+                    signal: controller.signal,
+                });
+                if (token !== loadToken || !state.sources.includes(source)) return;
+                const mutes = new Map((source.producers || []).map((producer) => [producer.name, producer.muted]));
+                source.data = data;
+                source.producers = (data.producers || []).map((producer) => ({
+                    ...producer,
+                    muted: mutes.get(producer.name) || false,
+                }));
+                if (source.row.isConnected) buildProducerList(source);
+            } catch (error) {
+                if (token !== loadToken || !state.sources.includes(source)) return;
+                failures.push({ key: source.key, message: error.message });
+            }
+        });
 
-            state.loaded = true;
+        clearTimeout(timeout);
+        if (token !== loadToken) return;
+
+        if (failures.length) {
+            progressLine.style.width = "0%";
+            const detail = failures.length === 1
+                ? `${failures[0].key}: ${failures[0].message}`
+                : `${failures.length} sources failed (${failures.map((item) => item.key).join(", ")}): ${failures[0].message}`;
+            errorBanner.textContent = `Could not load data: ${detail}`;
+            errorBanner.hidden = false;
+        }
+
+        if (failures.length && failures.length === sources.length) return;
+
+        state.loaded = true;
+        state.sources.forEach(updateFeederCount);
+        render();
+        if (!failures.length) {
             progressLine.style.width = "100%";
-            render();
             setTimeout(() => {
                 if (token === loadToken) progressLine.style.width = "0%";
             }, 350);
-        } catch (error) {
-            if (token !== loadToken) return;
-            progressLine.style.width = "0%";
-            errorBanner.textContent = `Could not load data: ${error.message}`;
-            errorBanner.hidden = false;
         }
     }
 

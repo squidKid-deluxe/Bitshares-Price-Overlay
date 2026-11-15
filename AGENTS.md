@@ -43,13 +43,17 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 
 ## Data layer
 
-- History comes from `https://es.bitshares.dev/bitshares-*/_async_search`. Requests use `wait_for_completion_timeout=30s`; if the wrapper still reports `is_running`, poll the async search id.
+- History comes from `https://es.bitshares.dev/bitshares-*/_async_search`. Requests use `wait_for_completion_timeout=30s`; if the wrapper still reports `is_running`, poll the async search id. POSTs also send `keep_alive=5m`.
+- Transport errors retry once after 400 ms only for network failures, 429, and 5xx. A 4xx is deterministic and is raised immediately.
+- A 200 response with `is_partial` or `_shards.failed` is an error, not a series with holes. The thrown message names the first shard failure reason.
+- The grid snaps to whole buckets before the query is built: start floors to the bucket, end uses the bucket containing the range end. Two loads a few milliseconds apart therefore produce identical request bodies and share one cache entry.
 - Prices are not stored numbers; they are ratios of two amounts. Each pool and fill query declares a runtime field `px` that orients the ratio by asset id, then aggregates `min`/`max` plus `top_metrics` ascending and descending per `date_histogram` bucket. Only four numbers per bucket come back.
 - Pool swaps are op type 63 with `operation_result_object.data_object.paid` and `received`.
 - Book history uses executed fills, op type 4 (`fill_order`), with `pays` and `receives`. It is not posted limit-order prices.
-- Feeds read `feed.settlement_price.base.amount` and `quote.amount`, one `top_hits` per producer per bucket. The feed line is the median of the unmuted producers on the shared grid.
+- Feeds read `feed.settlement_price.base.amount` and `quote.amount`, one `top_hits` per producer per bucket. The reported price is `quote / base`, matching the quote-per-base orientation of pools and fills. The feed line is the median of the unmuted producers on the shared grid.
 - Every source shares one bucket grid for a given range. The grid is chosen from the range alone, targets 2,000 buckets, and uses `min_doc_count: 0` with `extended_bounds` so empty buckets stay in the grid.
 - Per-producer feed histograms stay sparse (`min_doc_count: 1`). Expanding the full grid for up to 50 producers would return up to 100k buckets.
+- A feed publish with a zero or negative base or quote is dropped. A non-positive first value would otherwise rebase every later point to `Infinity` and hide the trace.
 - Feeds currently skip the chain's `feed_lifetime_sec` and `minimum_feeds` rules. A producer counts if it published inside the bucket. Revisit when RPC metadata is wired.
 - Asset precision is intentionally unused. Every series is rebased to 100, which cancels the precision factor. Absolute price display is out of scope.
 
@@ -63,7 +67,9 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
 - Pass nulls through to Plotly for empty buckets. Never build an x coordinate from a null candle: `new Date(null)` is 1970 and stretches the x axis.
 - Feed lines use `connectgaps: true` because a published value persists between updates. Empty buckets at the start of a range still render as gaps.
-- Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover.
+- Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover. Restyle line traces and candlestick traces as two groups: `line.*` on feeds (and everything in Lines mode), `increasing.*`/`decreasing.*` on candles. One call must never leave a style that the matching normal-state call cannot undo.
+- Refresh and range reloads keep per-feeder mutes by producer name. Rebuilding producer rows must not resurrect muted feeders.
+- One source failing does not discard the rest. Loads settle per source, render every success, and list the failures in the banner. A failure from a source removed mid-load is ignored.
 - Turn off the Plotly legend and the x-axis rangeslider. The right sidebar is the legend; the rangeslider steals plot height.
 - Candles get unreadable past roughly three or four overlaid sources. The Style switch offers close-price lines as the fallback.
 

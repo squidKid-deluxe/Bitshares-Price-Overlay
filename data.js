@@ -62,18 +62,26 @@ const OverlayData = (function () {
         });
         if (!response.ok) {
             const detail = await response.text().catch(() => "");
-            throw new Error(`Elasticsearch HTTP ${response.status}${detail ? `: ${detail.slice(0, 400)}` : ""}`);
+            const error = new Error(`Elasticsearch HTTP ${response.status}${detail ? `: ${detail.slice(0, 400)}` : ""}`);
+            error.status = response.status;
+            throw error;
         }
         return response.json();
     }
 
+    function isRetryable(error) {
+        return error.status === undefined || error.status === 429 || error.status >= 500;
+    }
+
     async function execute(body, signal) {
+        const url = `${ES_SEARCH}?wait_for_completion_timeout=30s&keep_alive=5m`;
         let wrapper;
         try {
-            wrapper = await request(`${ES_SEARCH}?wait_for_completion_timeout=30s`, body, signal);
+            wrapper = await request(url, body, signal);
         } catch (error) {
-            if (signal && signal.aborted) throw error;
-            wrapper = await request(`${ES_SEARCH}?wait_for_completion_timeout=30s`, body, signal);
+            if ((signal && signal.aborted) || !isRetryable(error)) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            wrapper = await request(url, body, signal);
         }
 
         for (let poll = 0; wrapper && wrapper.is_running && poll < POLL_LIMIT; poll += 1) {
@@ -88,7 +96,16 @@ const OverlayData = (function () {
         if (!wrapper || !wrapper.response) throw new Error("Elasticsearch returned no response");
         if (wrapper.is_running) throw new Error("Elasticsearch query is still running");
         if (wrapper.response.timed_out) throw new Error("Elasticsearch query timed out");
-        return wrapper.response;
+
+        const response = wrapper.response;
+        if (response.is_partial || (response._shards && response._shards.failed)) {
+            const failure = response.failures && response.failures[0];
+            const reason = failure && failure.reason
+                ? (failure.reason.reason || failure.reason.type || String(failure.reason))
+                : "unknown shard failure";
+            throw new Error(`Elasticsearch returned partial results: ${reason}`);
+        }
+        return response;
     }
 
     async function runSearch(body, options) {
@@ -96,6 +113,7 @@ const OverlayData = (function () {
         const key = JSON.stringify(body);
         if (!opts.bypassCache && cache.has(key)) return cache.get(key);
         const response = await execute(body, opts.signal);
+        if (cache.size >= 40) cache.delete(cache.keys().next().value);
         cache.set(key, response);
         return response;
     }
@@ -157,7 +175,6 @@ const OverlayData = (function () {
             },
             lo: { min: { field: "px" } },
             hi: { max: { field: "px" } },
-            n: { value_count: { field: "px" } },
         };
     }
 
@@ -234,7 +251,7 @@ const OverlayData = (function () {
             query: {
                 bool: {
                     filter: [
-                        { match: { "operation_history.op_object.feed.settlement_price.base.asset_id": assetId } },
+                        { term: { "operation_history.op_object.feed.settlement_price.base.asset_id.keyword": assetId } },
                         timeFilter(grid),
                     ],
                 },
@@ -303,7 +320,7 @@ const OverlayData = (function () {
         return keys;
     }
 
-    function parseFeed(response, grid) {
+    function parseFeed(response) {
         const buckets = (response && response.aggregations && response.aggregations.by_producer
             && response.aggregations.by_producer.buckets) || [];
         const producers = [];
@@ -317,12 +334,16 @@ const OverlayData = (function () {
                     && bucket.last.hits.hits[0];
                 const base = firstField(hit, FEED_BASE);
                 const quote = firstField(hit, FEED_QUOTE);
-                if (!Number.isFinite(base) || !Number.isFinite(quote) || !quote) continue;
-                samples.push({ t: bucket.key, price: base / quote });
+                if (!(base > 0) || !(quote > 0)) continue;
+                samples.push({ t: bucket.key, price: quote / base });
             }
             if (samples.length) producers.push({ name: producer.key, samples });
         }
 
+        return { producers };
+    }
+
+    function medianSeries(producers, grid) {
         const byTime = new Map();
         for (const producer of producers) {
             for (const sample of producer.samples) {
@@ -331,27 +352,26 @@ const OverlayData = (function () {
             }
         }
 
-        const points = gridKeys(grid).map((t) => {
+        return gridKeys(grid).map((t) => {
             const values = byTime.get(t);
             return { t, price: values ? median(values) : null };
         });
-
-        return { producers, points };
     }
 
     async function fetchSource(source, range, options) {
         const interval = bucketInterval(range.startMs, range.endMs);
+        const step = interval.seconds * 1000;
         const grid = {
-            startMs: range.startMs,
-            endMs: range.endMs,
+            startMs: Math.floor(range.startMs / step) * step,
+            endMs: Math.floor(range.endMs / step) * step + step,
             label: interval.label,
             seconds: interval.seconds,
         };
 
         if (source.kind === "feed") {
             const response = await runSearch(buildFeedQuery(source.assetId, grid), options);
-            const parsed = parseFeed(response, grid);
-            return { kind: "feed", grid, producers: parsed.producers, points: parsed.points, candles: null };
+            const producers = parseFeed(response).producers;
+            return { kind: "feed", grid, producers, points: null, candles: null };
         }
 
         const response = source.kind === "pool"
@@ -372,6 +392,7 @@ const OverlayData = (function () {
         clearCache,
         parseOhlc,
         parseFeed,
+        medianSeries,
         fetchSource,
         gridKeys,
         median,
