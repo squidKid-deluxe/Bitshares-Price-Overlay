@@ -76,6 +76,10 @@ const OverlayData = (function () {
         return response.json();
     }
 
+    async function fetchES(body) {
+        return request(`${ES_BASE}/bitshares-*/_search`, body, null, "POST");
+    }
+
     function isRetryable(error) {
         return error.status === undefined || error.status === 429 || error.status >= 500;
     }
@@ -449,6 +453,7 @@ const OverlayData = (function () {
         buildFeedQuery,
         runSearch,
         clearCache,
+        fetchES,
         parseOhlc,
         parseFeed,
         medianSeries,
