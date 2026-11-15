@@ -4,11 +4,12 @@ A browser tool for overlaying multiple BitShares price sources — order books, 
 
 ## Status
 
-Working data overlay. Five hard-coded sources are fetched from the public BitShares Elasticsearch cluster. Pools and executed order-book fills draw true per-bucket OHLC; feeds draw the median of their unmuted producers. The left sidebar search fields, range presets, and Plot button are still inert.
+Working data overlay. Four hard-coded sources are fetched from the public BitShares Elasticsearch cluster: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. Pools and executed order-book fills draw true per-bucket OHLC; feeds draw the median of their unmuted producers. The left sidebar search fields, range presets, and Plot button are still inert.
 
 ## Features
 
-- One chart, many traces: books, feeds, and pools share one x axis and one y axis, rebased to 100 at the first value so different quote units line up.
+- One chart, many traces: books, feeds, and pools share one x axis and one y axis, plotted at their actual unit prices on a logarithmic y axis.
+- Empty buckets between a source's first and last trade draw a flat candle at the previous close. Buckets outside that span stay empty.
 - Right sidebar: a fixed-width list of chosen sources, each row with a type icon and invert, mute/hide, and remove buttons. Row hover brightens that source's trace.
 - Feed rows expand to list their price feeders, each with an independent mute toggle. The feed line is the median of its unmuted feeders, and the row shows a compact active/total count.
 - Center: the source count, a candle/line style switch, Refresh, and a plot that fills the remaining area.
@@ -23,7 +24,7 @@ Working data overlay. Five hard-coded sources are fetched from the public BitSha
 - Books: executed fills, op type 4, `pays` and `receives`.
 - Feeds: one last publish per producer per bucket, medianed on the shared grid.
 
-Asset precision is not needed because every series is rebased. See `AGENTS.md` for the measured query costs and the known simplifications.
+Raw amounts are integers. Asset precision comes from `asset_create` operations (op type 10), queried by symbol, and converts the ratio to unit prices with `10 ** (precisionBase - precisionQuote)`. See `AGENTS.md` for the measured query costs and the known simplifications.
 
 ## Repos this combines ideas from
 

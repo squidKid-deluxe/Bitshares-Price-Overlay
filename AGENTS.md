@@ -4,7 +4,7 @@
 
 Working data overlay. `index.html` and `main.css` define layout and visual feel. `data.js` holds the bucket grid, Elasticsearch query builders, async search runner, cache, and response parsers. `plot_spike.js` builds sources from the right sidebar, fetches their series, and renders one trace per source.
 
-The five rows in the right sidebar are still hard-coded with asset and pool IDs. The left sidebar search fields, range presets, and Plot button are not wired. Refresh is wired and bypasses the cache.
+The four rows in the right sidebar are still hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are not wired. Refresh is wired and bypasses the cache.
 
 ## Run
 
@@ -53,19 +53,21 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Feeds read `feed.settlement_price.base.amount` and `quote.amount`, one `top_hits` per producer per bucket. The reported price is `quote / base`, matching the quote-per-base orientation of pools and fills. The feed line is the median of the unmuted producers on the shared grid.
 - Every source shares one bucket grid for a given range. The grid is chosen from the range alone, targets 2,000 buckets, and uses `min_doc_count: 0` with `extended_bounds` so empty buckets stay in the grid.
 - Per-producer feed histograms stay sparse (`min_doc_count: 1`). Expanding the full grid for up to 50 producers would return up to 100k buckets.
-- A feed publish with a zero or negative base or quote is dropped. A non-positive first value would otherwise rebase every later point to `Infinity` and hide the trace.
+- A feed publish with a zero or negative base or quote is dropped. A non-positive value would otherwise invert to `Infinity` or disappear on the log axis.
 - Feeds currently skip the chain's `feed_lifetime_sec` and `minimum_feeds` rules. A producer counts if it published inside the bucket. Revisit when RPC metadata is wired.
-- Asset precision is intentionally unused. Every series is rebased to 100, which cancels the precision factor. Absolute price display is out of scope.
+- Asset precision comes from `asset_create` operations (op type 10): the precision is at `operation_history.op_object.precision`, queried by symbol, and the created asset ID at `operation_history.operation_result_object.data_string`. The core asset `1.3.0` has no create operation and is hard-coded to precision 5.
+- Raw prices are integer-amount ratios. Convert to unit prices with `10 ** (precisionBase - precisionQuote)`. Books and pools orient the ratio as quote per base, so the factor uses the row's asset A and asset B. Feeds use the feed's base asset and the quote asset reported in the same hit.
 
 ## Plot rules
 
 - One trace per source, all sharing one x axis and one y axis.
 - All sources must be bucketed onto the same timestamps before plotting. If traces carry different x values, their candles sit at different x positions and read as interleaved columns instead of an overlay.
-- Rebase every source to 100 at the first non-null value. Sources can be quoted in different units, so raw prices cannot share a y axis.
-- Apply inversion before rebasing. Inverting a rebased series is equivalent to `10000 / y`.
+- Plot actual unit prices, not an index. Sources quote different assets, so the y axis is logarithmic and every value must stay positive.
+- Apply inversion before precision scaling. The inverted series uses the reciprocal factor.
 - Pools and fills draw candlesticks. Feeds draw a line in both styles.
 - Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
 - Pass nulls through to Plotly for empty buckets. Never build an x coordinate from a null candle: `new Date(null)` is 1970 and stretches the x axis.
+- Empty buckets between a source's first and last trade draw a flat candle with `open = high = low = close = previous close`. Buckets before the first trade and after the last stay null. This applies to books and pools in both Candles and Lines styles.
 - Feed lines use `connectgaps: true` because a published value persists between updates. Empty buckets at the start of a range still render as gaps.
 - Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover. Restyle line traces and candlestick traces as two groups: `line.*` on feeds (and everything in Lines mode), `increasing.*`/`decreasing.*` on candles. One call must never leave a style that the matching normal-state call cannot undo.
 - Refresh and range reloads keep per-feeder mutes by producer name. Rebuilding producer rows must not resurrect muted feeders.
@@ -102,7 +104,7 @@ This rule is documented only. It is not implemented yet because the search field
 ## Next work
 
 - Wire the left sidebar search to add sources: asset lookup, pool discovery, duplicate handling, and the pool `base:quote` display rule.
-- Extend the display rule to a pool colliding with a book for the same pair. Both hard-coded `BTS:HONEST` rows currently share a key; only the type icon separates them.
+- Extend the display rule to a pool colliding with a book for the same pair. The default `BTS:XBTSX.BTC` book and hidden pool share a key; only the type icon separates them.
 - Wire the range presets and Plot button to refetch the selected range.
 - Resolve producer account IDs to names through the RPC pool.
 - Decide whether feed liveness should follow `feed_lifetime_sec`.

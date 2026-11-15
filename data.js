@@ -37,6 +37,13 @@ const OverlayData = (function () {
     const RECEIVES_AMOUNT = "operation_history.op_object.receives.amount";
     const FEED_BASE = "operation_history.op_object.feed.settlement_price.base.amount";
     const FEED_QUOTE = "operation_history.op_object.feed.settlement_price.quote.amount";
+    const FEED_BASE_ASSET = "operation_history.op_object.feed.settlement_price.base.asset_id";
+    const FEED_QUOTE_ASSET = "operation_history.op_object.feed.settlement_price.quote.asset_id";
+
+    function priceFactor(precisionA, precisionB) {
+        if (!Number.isInteger(precisionA) || !Number.isInteger(precisionB)) return 1;
+        return 10 ** (precisionA - precisionB);
+    }
 
     function priceScript(debitAmount, debitAsset, creditAmount) {
         return "if (doc['" + debitAmount + "'].size()>0 && doc['" + creditAmount + "'].size()>0)"
@@ -277,7 +284,12 @@ const OverlayData = (function () {
                                     top_hits: {
                                         size: 1,
                                         sort: [{ "block_data.block_time": { order: "desc" } }],
-                                        fields: [{ field: FEED_BASE }, { field: FEED_QUOTE }],
+                                        fields: [
+                                            { field: FEED_BASE },
+                                            { field: FEED_QUOTE },
+                                            { field: FEED_BASE_ASSET },
+                                            { field: FEED_QUOTE_ASSET },
+                                        ],
                                         _source: false,
                                     },
                                 },
@@ -287,6 +299,48 @@ const OverlayData = (function () {
                 },
             },
         };
+    }
+
+    function buildPrecisionQuery(symbols) {
+        const unique = [...new Set((symbols || []).filter(Boolean))];
+        return {
+            size: Math.max(1, unique.length),
+            _source: [
+                "operation_history.op_object.symbol",
+                "operation_history.op_object.precision",
+                "operation_history.operation_result_object.data_string",
+            ],
+            query: {
+                bool: {
+                    filter: [
+                        { match: { operation_type: "10" } },
+                        { terms: { "operation_history.op_object.symbol.keyword": unique } },
+                    ],
+                },
+            },
+        };
+    }
+
+    function parsePrecisions(response) {
+        // The core asset has no asset_create operation; its precision is fixed.
+        const precisions = { "1.3.0": 5 };
+        const hits = (response && response.hits && response.hits.hits) || [];
+        for (const hit of hits) {
+            const history = hit && hit._source && hit._source.operation_history;
+            const op = history && history.op_object;
+            const result = history && history.operation_result_object;
+            const id = result && result.data_string;
+            const precision = op && op.precision;
+            if (id && Number.isInteger(precision)) precisions[id] = precision;
+        }
+        return precisions;
+    }
+
+    async function fetchPrecisions(symbols, options) {
+        const unique = [...new Set((symbols || []).filter(Boolean))];
+        if (!unique.length) return { "1.3.0": 5 };
+        const response = await runSearch(buildPrecisionQuery(unique), options);
+        return parsePrecisions(response);
     }
 
     function firstField(hit, field) {
@@ -327,6 +381,7 @@ const OverlayData = (function () {
         const buckets = (response && response.aggregations && response.aggregations.by_producer
             && response.aggregations.by_producer.buckets) || [];
         const producers = [];
+        let quoteId = null;
 
         for (const producer of buckets) {
             const samples = [];
@@ -338,12 +393,13 @@ const OverlayData = (function () {
                 const base = firstField(hit, FEED_BASE);
                 const quote = firstField(hit, FEED_QUOTE);
                 if (!(base > 0) || !(quote > 0)) continue;
+                if (!quoteId) quoteId = firstField(hit, FEED_QUOTE_ASSET) || null;
                 samples.push({ t: bucket.key, price: quote / base });
             }
             if (samples.length) producers.push({ name: producer.key, samples });
         }
 
-        return { producers };
+        return { producers, quoteId };
     }
 
     function medianSeries(producers, grid) {
@@ -373,8 +429,8 @@ const OverlayData = (function () {
 
         if (source.kind === "feed") {
             const response = await runSearch(buildFeedQuery(source.assetId, grid), options);
-            const producers = parseFeed(response).producers;
-            return { kind: "feed", grid, producers, points: null, candles: null };
+            const parsed = parseFeed(response);
+            return { kind: "feed", grid, producers: parsed.producers, quoteId: parsed.quoteId, points: null, candles: null };
         }
 
         const response = source.kind === "pool"
@@ -397,6 +453,10 @@ const OverlayData = (function () {
         parseFeed,
         medianSeries,
         fetchSource,
+        priceFactor,
+        buildPrecisionQuery,
+        parsePrecisions,
+        fetchPrecisions,
         gridKeys,
         median,
     };

@@ -3,7 +3,10 @@
  * from data.js, and renders one trace per source on a shared bucket grid.
  *
  * Pools and fills draw candles from true per-bucket OHLC. Feeds draw a line
- * from the median of their unmuted producers on the same grid.
+ * from the median of their unmuted producers on the same grid. Prices are the
+ * chain's real units, scaled by asset precision, and plotted on a log axis.
+ * Empty buckets between a source's first and last trade carry the previous
+ * close as a flat candle.
  */
 (function () {
     "use strict";
@@ -26,7 +29,7 @@
     const progressLine = document.getElementById("progressLine");
     const errorBanner = document.getElementById("errorBanner");
 
-    const state = { style: "candles", sources: [], loaded: false };
+    const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false };
     let loadToken = 0;
     let loadController = null;
 
@@ -77,6 +80,18 @@
         return Promise.all(workers);
     }
 
+    function sourceSymbols() {
+        const symbols = new Set();
+        for (const source of state.sources) {
+            const key = source.key.replace(/\s*\([^)]*\)$/, "");
+            for (const part of key.split(":")) {
+                const symbol = part.trim();
+                if (symbol) symbols.add(symbol);
+            }
+        }
+        return [...symbols];
+    }
+
     function invertCandle(candle) {
         return {
             t: candle.t,
@@ -87,24 +102,58 @@
         };
     }
 
+    function candleFactor(source) {
+        const precisions = state.precisions || {};
+        const factor = OverlayData.priceFactor(precisions[source.assetA], precisions[source.assetB]);
+        return source.inverted ? 1 / factor : factor;
+    }
+
+    function scaledCandle(candle, factor, inverted) {
+        const oriented = inverted ? invertCandle(candle) : candle;
+        return {
+            t: candle.t,
+            o: oriented.o * factor,
+            h: oriented.h * factor,
+            l: oriented.l * factor,
+            c: oriented.c * factor,
+        };
+    }
+
     function candlesFor(source) {
         const raw = source.data && source.data.candles;
-        if (!raw || !raw.length) return [];
+        const grid = source.data && source.data.grid;
+        if (!raw || !raw.length || !grid) return [];
 
-        const oriented = raw.map((candle) => {
-            if (!candle) return null;
-            return source.inverted ? invertCandle(candle) : candle;
+        const factor = candleFactor(source);
+        const byTime = new Map();
+        for (const candle of raw) {
+            if (!candle) continue;
+            if (![candle.o, candle.h, candle.l, candle.c].every((value) => Number.isFinite(value) && value > 0)) continue;
+            byTime.set(candle.t, scaledCandle(candle, factor, source.inverted));
+        }
+        if (!byTime.size) return [];
+
+        // Empty buckets between the first and last trade repeat the previous
+        // close as a flat candle. Buckets outside that span stay null.
+        const keys = OverlayData.gridKeys(grid);
+        let firstTrade = -1;
+        let lastTrade = -1;
+        keys.forEach((t, index) => {
+            if (!byTime.has(t)) return;
+            if (firstTrade < 0) firstTrade = index;
+            lastTrade = index;
         });
-        const first = oriented.find((candle) => candle && Number.isFinite(candle.o) && candle.o > 0);
-        if (!first) return [];
 
-        return oriented.map((candle) => (candle ? {
-            t: candle.t,
-            o: (100 * candle.o) / first.o,
-            h: (100 * candle.h) / first.o,
-            l: (100 * candle.l) / first.o,
-            c: (100 * candle.c) / first.o,
-        } : null));
+        let previous = null;
+        return keys.map((t, index) => {
+            if (index < firstTrade || index > lastTrade) return null;
+            const candle = byTime.get(t);
+            if (candle) {
+                previous = candle.c;
+                return candle;
+            }
+            return { t, o: previous, h: previous, l: previous, c: previous };
+        });
     }
 
     function feedPoints(source) {
@@ -118,19 +167,16 @@
         const points = feedPoints(source);
         if (!points.length) return [];
 
-        const oriented = points.map((point) => ({
-            t: point.t,
-            price: Number.isFinite(point.price)
-                ? (source.inverted ? 1 / point.price : point.price)
-                : null,
-        }));
-        const first = oriented.find((point) => Number.isFinite(point.price) && point.price > 0);
-        if (!first) return [];
+        const precisions = state.precisions || {};
+        const quoteId = source.data && source.data.quoteId;
+        const base = OverlayData.priceFactor(precisions[source.assetId], precisions[quoteId]);
+        const factor = source.inverted ? 1 / base : base;
 
-        return oriented.map((point) => ({
-            t: point.t,
-            price: Number.isFinite(point.price) ? (100 * point.price) / first.price : null,
-        }));
+        return points.map((point) => {
+            if (!Number.isFinite(point.price) || point.price <= 0) return { t: point.t, price: null };
+            const oriented = source.inverted ? 1 / point.price : point.price;
+            return { t: point.t, price: oriented * factor };
+        });
     }
 
     function hasData(source) {
@@ -153,7 +199,7 @@
                     visible: !source.muted && y.some(Number.isFinite),
                     connectgaps: true,
                     line: { color: source.color, width: 2 },
-                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.2f}<extra></extra>`,
+                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
                 };
             }
 
@@ -170,7 +216,7 @@
                     visible,
                     connectgaps: false,
                     line: { color: source.color, width: 2 },
-                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.2f}<extra></extra>`,
+                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
                 };
             }
 
@@ -193,7 +239,7 @@
                 },
                 whiskerwidth: 0.35,
                 hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>`
-                    + "O %{open:.2f}  H %{high:.2f}  L %{low:.2f}  C %{close:.2f}<extra></extra>",
+                    + "O %{open:.6g}  H %{high:.6g}  L %{low:.6g}  C %{close:.6g}<extra></extra>",
             };
         });
     }
@@ -239,11 +285,12 @@
                 rangeslider: { visible: false },
             },
             yaxis: {
+                type: "log",
                 color: "#8694a7",
                 gridcolor: "#1a222d",
                 zeroline: false,
                 showline: false,
-                title: { text: "Index (start = 100)", font: { size: 11.5 } },
+                title: { text: "Price (log scale)", font: { size: 11.5 } },
             },
             uirevision: "overlay",
         }, {
@@ -452,6 +499,25 @@
         const now = Date.now();
         const range = { startMs: now - RANGE_MS, endMs: now };
         const failures = [];
+
+        try {
+            const precisions = await OverlayData.fetchPrecisions(sourceSymbols(), {
+                bypassCache,
+                signal: controller.signal,
+            });
+            if (token !== loadToken) {
+                clearTimeout(timeout);
+                return;
+            }
+            state.precisions = precisions;
+        } catch (error) {
+            clearTimeout(timeout);
+            if (token !== loadToken) return;
+            progressLine.style.width = "0%";
+            errorBanner.textContent = `Could not load asset precision: ${error.message}`;
+            errorBanner.hidden = false;
+            return;
+        }
 
         try {
             await mapLimit(sources, 4, async (source) => {
