@@ -232,63 +232,138 @@
             : candlesFor(source).some(Boolean);
     }
 
+    function seriesOnGrid(samples, grid) {
+        const byTime = new Map();
+        for (const sample of samples) {
+            byTime.set(sample.t, sample.price);
+        }
+        return OverlayData.gridKeys(grid).map((t) => {
+            const price = byTime.get(t);
+            return { t, price: Number.isFinite(price) ? price : null };
+        });
+    }
+
+    function priceScaleFactor(source) {
+        const precisions = state.precisions || {};
+        const quoteId = source.data && source.data.quoteId;
+        const base = OverlayData.priceFactor(precisions[source.assetId], precisions[quoteId]);
+        return source.inverted ? 1 / base : base;
+    }
+
+    function scalePrice(price, source, factor) {
+        if (!Number.isFinite(price) || price <= 0) return null;
+        const oriented = source.inverted ? 1 / price : price;
+        return oriented * factor;
+    }
+
     function buildTraces() {
-        return state.sources.map((source) => {
-            if (source.kind === "feed") {
-                const points = pointsFor(source);
-                const y = points.map((point) => point.price);
-                return {
-                    type: "scatter",
-                    mode: "lines",
-                    x: points.map((point) => new Date(point.t)),
-                    y,
-                    name: source.key,
-                    visible: !source.muted && y.some(Number.isFinite),
-                    connectgaps: true,
-                    line: { color: source.color, width: 2 },
-                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
-                };
-            }
+        const traces = [];
+        for (const source of state.sources) {
+            const sourceTraces = buildSourceTraces(source);
+            source._indices = sourceTraces.map((_, i) => traces.length + i);
+            traces.push(...sourceTraces);
+        }
+        return traces;
+    }
 
-            const candles = candlesFor(source);
-            const visible = !source.muted && candles.some(Boolean);
+    function buildSourceTraces(source) {
+        if (source.kind === "feed") {
+            if (source.detailMode) return buildFeedDetailTraces(source);
+            const points = pointsFor(source);
+            const y = points.map((point) => point.price);
+            return [{
+                type: "scatter",
+                mode: "lines",
+                x: points.map((point) => new Date(point.t)),
+                y,
+                name: source.key,
+                visible: !source.muted && y.some(Number.isFinite),
+                connectgaps: true,
+                line: { color: source.color, width: 2 },
+                hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
+            }];
+        }
 
-            if (state.style === "lines") {
-                return {
-                    type: "scatter",
-                    mode: "lines",
-                    x: candles.map((candle) => (candle ? new Date(candle.t) : null)),
-                    y: candles.map((candle) => (candle ? candle.c : null)),
-                    name: source.key,
-                    visible,
-                    connectgaps: false,
-                    line: { color: source.color, width: 2 },
-                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
-                };
-            }
+        const candles = candlesFor(source);
+        const visible = !source.muted && candles.some(Boolean);
 
-            return {
-                type: "candlestick",
+        if (state.style === "lines") {
+            return [{
+                type: "scatter",
+                mode: "lines",
                 x: candles.map((candle) => (candle ? new Date(candle.t) : null)),
-                open: candles.map((candle) => (candle ? candle.o : null)),
-                high: candles.map((candle) => (candle ? candle.h : null)),
-                low: candles.map((candle) => (candle ? candle.l : null)),
-                close: candles.map((candle) => (candle ? candle.c : null)),
+                y: candles.map((candle) => (candle ? candle.c : null)),
                 name: source.key,
                 visible,
-                increasing: {
-                    line: { color: source.color, width: 1 },
-                    fillcolor: rgba(source.color, 0.34),
-                },
-                decreasing: {
-                    line: { color: rgba(source.color, 0.95), width: 1 },
-                    fillcolor: rgba(source.color, 0.1),
-                },
-                whiskerwidth: 0.35,
-                hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>`
-                    + "O %{open:.6g}  H %{high:.6g}  L %{low:.6g}  C %{close:.6g}<extra></extra>",
-            };
+                connectgaps: false,
+                line: { color: source.color, width: 2 },
+                hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
+            }];
+        }
+
+        return [{
+            type: "candlestick",
+            x: candles.map((candle) => (candle ? new Date(candle.t) : null)),
+            open: candles.map((candle) => (candle ? candle.o : null)),
+            high: candles.map((candle) => (candle ? candle.h : null)),
+            low: candles.map((candle) => (candle ? candle.l : null)),
+            close: candles.map((candle) => (candle ? candle.c : null)),
+            name: source.key,
+            visible,
+            increasing: {
+                line: { color: source.color, width: 1 },
+                fillcolor: rgba(source.color, 0.34),
+            },
+            decreasing: {
+                line: { color: rgba(source.color, 0.95), width: 1 },
+                fillcolor: rgba(source.color, 0.1),
+            },
+            whiskerwidth: 0.35,
+            hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>`
+                + "O %{open:.6g}  H %{high:.6g}  L %{low:.6g}  C %{close:.6g}<extra></extra>",
+        }];
+    }
+
+    function buildFeedDetailTraces(source) {
+        const active = source.producers.filter((producer) => !producer.muted);
+        if (!active.length) return [];
+
+        const factor = priceScaleFactor(source);
+        const traces = [];
+        const colorPalette = ["#636efa", "#EF553B", "#00cc96", "#ab63fa", "#FFA15A", "#19d3f3", "#FF6690", "#B6E880"];
+
+        let traceIndex = 0;
+        for (const producer of active) {
+            const series = seriesOnGrid(producer.samples, source.data.grid);
+            const y = series.map((point) => scalePrice(point.price, source, factor));
+            traces.push({
+                type: "scatter",
+                mode: "lines",
+                x: series.map((point) => new Date(point.t)),
+                y,
+                name: `${source.key} — ${producer.name}`,
+                visible: !source.muted && y.some(Number.isFinite),
+                connectgaps: false,
+                line: { color: colorPalette[traceIndex % colorPalette.length], width: 1.5 },
+                hovertemplate: `${producer.name}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
+            });
+            traceIndex += 1;
+        }
+
+        const medianPoints = pointsFor(source);
+        traces.push({
+            type: "scatter",
+            mode: "lines",
+            x: medianPoints.map((point) => new Date(point.t)),
+            y: medianPoints.map((point) => point.price),
+            name: `${source.key} — median`,
+            visible: !source.muted && medianPoints.some((point) => Number.isFinite(point.price)),
+            connectgaps: false,
+            line: { color: "#ffffff", width: 2 },
+            hovertemplate: `${source.key} — median<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
         });
+
+        return traces;
     }
 
     function render() {
@@ -306,9 +381,6 @@
         if (count === 0) return;
 
         const traces = buildTraces();
-        traces.forEach((trace, index) => {
-            state.sources[index]._index = index;
-        });
 
         Plotly.react(plotArea, traces, {
             showlegend: false,
@@ -351,52 +423,104 @@
     function restyleHighlight(source) {
         if (!plotArea.data || source.muted) return;
 
-        const lines = state.sources.filter((item) => item._index !== undefined
+        const lines = state.sources.filter((item) => item._indices
             && (item.kind === "feed" || state.style === "lines"));
         if (lines.length) {
-            Plotly.restyle(plotArea, {
-                "line.width": lines.map((item) => (item === source ? 3.5 : 1.4)),
-                "line.color": lines.map((item) => rgba(item.color, item === source ? 1 : 0.2)),
-            }, lines.map((item) => item._index));
+            const indices = [];
+            const widths = [];
+            const colors = [];
+            for (const item of lines) {
+                const isHovered = item === source;
+                for (let i = 0; i < item._indices.length; i++) {
+                    indices.push(item._indices[i]);
+                    widths.push(isHovered ? 3.5 : 1.4);
+                    colors.push(isHovered ? rgba(item.color, 1) : rgba(item.color, 0.2));
+                }
+            }
+            Plotly.restyle(plotArea, { "line.width": widths, "line.color": colors }, indices);
         }
 
-        const candles = state.sources.filter((item) => item._index !== undefined
+        const candles = state.sources.filter((item) => item._indices
             && item.kind !== "feed" && state.style !== "lines");
         if (candles.length) {
+            const indices = [];
+            const incFill = [];
+            const decFill = [];
+            const incLine = [];
+            const decLine = [];
+            const incWidth = [];
+            const decWidth = [];
+            for (const item of candles) {
+                const isHovered = item === source;
+                for (let i = 0; i < item._indices.length; i++) {
+                    indices.push(item._indices[i]);
+                    incFill.push(rgba(item.color, isHovered ? 0.6 : 0.06));
+                    decFill.push(rgba(item.color, isHovered ? 0.32 : 0.02));
+                    incLine.push(rgba(item.color, isHovered ? 1 : 0.28));
+                    decLine.push(rgba(item.color, isHovered ? 0.95 : 0.28));
+                    incWidth.push(isHovered ? 2 : 1);
+                    decWidth.push(isHovered ? 2 : 1);
+                }
+            }
             Plotly.restyle(plotArea, {
-                "increasing.fillcolor": candles.map((item) => rgba(item.color, item === source ? 0.6 : 0.06)),
-                "decreasing.fillcolor": candles.map((item) => rgba(item.color, item === source ? 0.32 : 0.02)),
-                "increasing.line.color": candles.map((item) => rgba(item.color, item === source ? 1 : 0.28)),
-                "decreasing.line.color": candles.map((item) => rgba(item.color, item === source ? 0.95 : 0.28)),
-                "increasing.line.width": candles.map((item) => (item === source ? 2 : 1)),
-                "decreasing.line.width": candles.map((item) => (item === source ? 2 : 1)),
-            }, candles.map((item) => item._index));
+                "increasing.fillcolor": incFill,
+                "decreasing.fillcolor": decFill,
+                "increasing.line.color": incLine,
+                "decreasing.line.color": decLine,
+                "increasing.line.width": incWidth,
+                "decreasing.line.width": decWidth,
+            }, indices);
         }
     }
 
     function restyleNormal() {
         if (!plotArea.data) return;
 
-        const lines = state.sources.filter((item) => item._index !== undefined
+        const lines = state.sources.filter((item) => item._indices
             && (item.kind === "feed" || state.style === "lines"));
         if (lines.length) {
-            Plotly.restyle(plotArea, {
-                "line.width": lines.map(() => 2),
-                "line.color": lines.map((item) => item.color),
-            }, lines.map((item) => item._index));
+            const indices = [];
+            const widths = [];
+            const colors = [];
+            for (const item of lines) {
+                for (let i = 0; i < item._indices.length; i++) {
+                    indices.push(item._indices[i]);
+                    widths.push(2);
+                    colors.push(item.color);
+                }
+            }
+            Plotly.restyle(plotArea, { "line.width": widths, "line.color": colors }, indices);
         }
 
-        const candles = state.sources.filter((item) => item._index !== undefined
+        const candles = state.sources.filter((item) => item._indices
             && item.kind !== "feed" && state.style !== "lines");
         if (candles.length) {
+            const indices = [];
+            const incFill = [];
+            const decFill = [];
+            const incLine = [];
+            const decLine = [];
+            const incWidth = [];
+            const decWidth = [];
+            for (const item of candles) {
+                for (let i = 0; i < item._indices.length; i++) {
+                    indices.push(item._indices[i]);
+                    incFill.push(rgba(item.color, 0.34));
+                    decFill.push(rgba(item.color, 0.1));
+                    incLine.push(item.color);
+                    decLine.push(rgba(item.color, 0.95));
+                    incWidth.push(1);
+                    decWidth.push(1);
+                }
+            }
             Plotly.restyle(plotArea, {
-                "increasing.fillcolor": candles.map((item) => rgba(item.color, 0.34)),
-                "decreasing.fillcolor": candles.map((item) => rgba(item.color, 0.1)),
-                "increasing.line.color": candles.map((item) => item.color),
-                "decreasing.line.color": candles.map((item) => rgba(item.color, 0.95)),
-                "increasing.line.width": candles.map(() => 1),
-                "decreasing.line.width": candles.map(() => 1),
-            }, candles.map((item) => item._index));
+                "increasing.fillcolor": incFill,
+                "decreasing.fillcolor": decFill,
+                "increasing.line.color": incLine,
+                "decreasing.line.color": decLine,
+                "increasing.line.width": incWidth,
+                "decreasing.line.width": decWidth,
+            }, indices);
         }
     }
 
@@ -496,6 +620,7 @@
         const invertBtn = row.querySelector(".icon-btn.invert");
         const muteBtn = row.querySelector(".icon-btn.mute");
         const removeBtn = row.querySelector(".icon-btn.remove");
+        const detailBtn = row.querySelector(".icon-btn.detail");
 
         row.addEventListener("mouseenter", () => restyleHighlight(source));
         row.addEventListener("mouseleave", restyleNormal);
@@ -527,6 +652,15 @@
             row.remove();
             render();
         });
+
+        if (detailBtn) {
+            detailBtn.addEventListener("click", () => {
+                source.detailMode = !source.detailMode;
+                detailBtn.classList.toggle("active", source.detailMode);
+                detailBtn.setAttribute("aria-pressed", String(source.detailMode));
+                render();
+            });
+        }
 
         bindProducers(source, row);
     }
@@ -608,6 +742,12 @@
 
         actions.appendChild(makeBtn("invert", "Invert price", "Invert price", invertSvg));
         actions.appendChild(makeBtn("mute", "Hide trace", "Hide trace", muteSvg));
+        if (type === "feeds") {
+            const detailSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/></svg>';
+            const detailBtn = makeBtn("detail", "Show detail mode", "Show detail mode", detailSvg);
+            detailBtn.setAttribute("aria-pressed", "false");
+            actions.appendChild(detailBtn);
+        }
         actions.appendChild(makeBtn("remove", "Remove source", "Remove source", removeSvg));
 
         row.appendChild(icon);
@@ -637,6 +777,7 @@
             poolId,
             inverted: false,
             muted: false,
+            detailMode: false,
             color,
             data: null,
             producers: [],
