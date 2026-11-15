@@ -1,8 +1,11 @@
 /*
  * Left-sidebar search: per-search Elasticsearch queries with a small
  * symbol→asset-ID cache. No RPC, no one-time index load.
- * Uses the global OverlayData (from data.js) for fetchES calls.
+ * Uses OverlayData (from data.js; in shared scope in browser, injected in Node).
  */
+if (typeof window === "undefined") {
+    global.OverlayData = require("./data.js");
+}
 
 const SYMBOL_CACHE = new Map(); // symbol -> { id, precision }
 
@@ -187,9 +190,19 @@ async function searchForPool(term) {
     return results;
 }
 
-window.Search = {
-    resolveSymbol,
-    searchForBook,
-    searchForFeed,
-    searchForPool,
-};
+if (typeof window !== "undefined") {
+    window.Search = {
+        resolveSymbol,
+        searchForBook,
+        searchForFeed,
+        searchForPool,
+    };
+}
+if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+        resolveSymbol,
+        searchForBook,
+        searchForFeed,
+        searchForPool,
+    };
+}

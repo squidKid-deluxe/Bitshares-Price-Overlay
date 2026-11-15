@@ -467,4 +467,5 @@ const OverlayData = (function () {
     };
 })();
 
+if (typeof window !== "undefined") window.OverlayData = OverlayData;
 if (typeof module !== "undefined" && module.exports) module.exports = OverlayData;
