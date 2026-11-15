@@ -347,6 +347,23 @@ button {
     font-size: 12.5px;
 }
 
+@keyframes plot-glow {
+    0% {
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 0 0 rgba(216, 188, 39, 0.4);
+    }
+    50% {
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 0 8px rgba(216, 188, 39, 0.25);
+    }
+    100% {
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 0 0 rgba(216, 188, 39, 0.4);
+    }
+}
+
+.primary.dirty {
+    animation: plot-glow 2s ease-in-out infinite;
+    border-color: var(--gold-bright);
+}
+
 #plotBtn {
     flex: none;
     width: 100%;
