@@ -4,7 +4,7 @@
 
 Working data overlay. `index.html` and `main.css` define layout and visual feel. `data.js` holds the bucket grid, Elasticsearch query builders, async search runner, cache, and response parsers. `plot_spike.js` builds sources from the right sidebar, fetches their series, and renders one trace per source.
 
-The four rows in the right sidebar are still hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are not wired. Refresh is wired and bypasses the cache.
+The four rows in the right sidebar are hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are wired: searching Books/Feeds/Pools adds a source row (no refetch), the Plot button glows until clicked, and clicking Plot refetches all sources for the selected range. Refresh is wired and bypasses the cache.
 
 ## Run
 
@@ -14,9 +14,11 @@ Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and dat
 
 - `index.html` - Entry point: left sidebar, chart area, right sources sidebar.
 - `main.css` - Dark theme, CSS variables, sidebars, search fields, source rows, range control, and chart-area styles.
-- `data.js` - Data layer: bucket grid, ES query builders, async search with polling and cache, OHLC and feed parsers.
-- `plot_spike.js` - App: source descriptors from the DOM, fetch orchestration, trace construction, and row controls.
+- `data.js` - Data layer: bucket grid, ES query builders, async search with polling and cache, OHLC and feed parsers, `fetchES` plain-search export.
+- `search.js` - Left-sidebar search: per-search ES queries with symbol→asset-ID cache, `resolveSymbol`, `searchForBook`, `searchForFeed`, `searchForPool`.
+- `plot_spike.js` - App: source descriptors from the DOM, fetch orchestration, trace construction, row controls, `addSource`, `setRange`, dirty flag.
 - `docs/superpowers/plans/` - Implementation plans.
+- `docs/superpowers/specs/` - Design specs.
 - `README.md` - Intent and current status.
 
 ## Layout conventions
@@ -93,20 +95,20 @@ base:quote (1.19.58)
 
 Only add the `(id)` suffix when needed to distinguish duplicates; a unique pair stays clean as `base:quote`.
 
-This rule is documented only. It is not implemented yet because the search fields do not add sources.
+The left sidebar search now implements this: searching Books/Feeds/Pools runs per-search ES queries (500ms debounced keystroke) with a symbol→asset-ID cache, and clicking a result adds a row via `addSource()` which sets the dirty flag and glows the Plot button. Range presets and Custom From/To set `state.range`; clicking Plot clears dirty and calls `load(true)`.
+
+Books match `A:B` only (colon-delimited pair). Feeds match a single asset symbol. Pools match a pool ID directly (`1.19.66`) or a pair (`BTS:HONEST.BTC`), using op type 63 swap history for pool→pair lookup.
+
+## Next work
+
+- Extend the display rule to a pool colliding with a book for the same pair. The default `BTS:XBTSX.BTC` book and hidden pool share a key; only the type icon separates them.
+- Resolve producer account IDs to names through the RPC pool.
+- Decide whether feed liveness should follow `feed_lifetime_sec`.
+- Delete abandoned async searches by id. `keep_alive=5m` bounds them today.
+- Split `data.js` into a pure core and an impure app module if it grows. Today it mixes query building with fetching, which is acceptable while one file still fits in context.
 
 ## Style
 
 - Dark theme driven by CSS variables in `main.css` (`--page`, `--plot`, `--panel`, `--text`, `--muted`, `--faint`, `--gold`, `--red`, `--green`, `--line`).
 - Keep contrast readable: headers use the full text color, not the faint color.
 - Gold (`--gold`) is the primary accent, used for the Plot button and focus rings. Do not use it for every border.
-
-## Next work
-
-- Wire the left sidebar search to add sources: asset lookup, pool discovery, duplicate handling, and the pool `base:quote` display rule.
-- Extend the display rule to a pool colliding with a book for the same pair. The default `BTS:XBTSX.BTC` book and hidden pool share a key; only the type icon separates them.
-- Wire the range presets and Plot button to refetch the selected range.
-- Resolve producer account IDs to names through the RPC pool.
-- Decide whether feed liveness should follow `feed_lifetime_sec`.
-- Delete abandoned async searches by id. `keep_alive=5m` bounds them today.
-- Split `data.js` into a pure core and an impure app module if it grows. Today it mixes query building with fetching, which is acceptable while one file still fits in context.
