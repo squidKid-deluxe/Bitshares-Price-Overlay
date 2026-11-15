@@ -1,17 +1,14 @@
 /*
- * Throwaway spike: synthetic OHLC data so we can look at multi-source
- * candle overlays before wiring real data.
+ * App: reads the chosen sources from the right sidebar, fetches their series
+ * from data.js, and renders one trace per source on a shared bucket grid.
  *
- * One candlestick trace per source. Every source is rebased to 100 at the
- * start of the range, so sources quoted in different units still share one
- * y-axis. Right-sidebar rows control invert / mute / remove. Hovering a row
- * brightens its trace. Feed rows expand to show individual price feeders.
+ * Pools and fills draw candles from true per-bucket OHLC. Feeds draw a line
+ * from the median of their unmuted producers on the same grid.
  */
 (function () {
     "use strict";
 
-    const STEP_MS = 4 * 3600 * 1000;
-    const BAR_COUNT = 42;
+    const RANGE_MS = 7 * 86400 * 1000;
 
     const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
     const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -22,99 +19,15 @@
         pools: ["#c79bff", "#a974f0"],
     };
 
-    // Spread and per-bar noise differ a little so the sources are not identical.
-    const SOURCE_SPECS = [
-        { key: "BTS:HONEST", type: "books", vol: 0.0038, spread: 0.006 },
-        { key: "HONEST.USD:BTS", type: "books", vol: 0.0042, spread: 0.007 },
-        { key: "HONEST.BTC", type: "feeds", vol: 0.0029, spread: 0.005, producers: ["xeroc", "bhuz", "dele-puppy"] },
-        { key: "HONEST.USD", type: "feeds", vol: 0.0046, spread: 0.008, producers: ["xeroc", "zen", "openledger"] },
-        { key: "BTS:HONEST", type: "pools", vol: 0.0024, spread: 0.004 },
-    ];
+    const plotArea = document.getElementById("plotArea");
+    const emptyState = document.getElementById("emptyState");
+    const chartTitle = document.getElementById("chartTitle");
+    const sourceCount = document.querySelector(".sources-count");
+    const progressLine = document.getElementById("progressLine");
+    const errorBanner = document.getElementById("errorBanner");
 
-    function mulberry32(seed) {
-        return function () {
-            seed |= 0;
-            seed = (seed + 0x6d2b79f5) | 0;
-            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-    }
-
-    function gaussian(rand) {
-        return (rand() + rand() + rand() - 1.5) * 2;
-    }
-
-    function buildMarket(rand) {
-        const market = [0];
-        for (let i = 1; i < BAR_COUNT; i += 1) {
-            market.push(market[i - 1] + gaussian(rand) * 0.006);
-        }
-        return market;
-    }
-
-    function generateSeries(market, seed, spec) {
-        const rand = mulberry32(seed);
-        const start = Date.UTC(2026, 10, 8, 0, 0, 0);
-        let previous = 100;
-        const candles = [];
-
-        for (let i = 0; i < BAR_COUNT; i += 1) {
-            const open = previous;
-            const close = 100 * Math.exp(market[i] + gaussian(rand) * spec.vol);
-            const high = Math.max(open, close) * (1 + rand() * spec.spread);
-            const low = Math.min(open, close) * (1 - rand() * spec.spread);
-            candles.push({ t: start + i * STEP_MS, open, high, low, close });
-            previous = close;
-        }
-
-        return candles;
-    }
-
-    function median(values) {
-        const sorted = values.slice().sort((a, b) => a - b);
-        const mid = Math.floor(sorted.length / 2);
-        return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-    }
-
-    function aggregateFeed(source) {
-        const active = source.producers.filter((producer) => !producer.muted && producer.candles);
-        if (!active.length) {
-            source.candles = null;
-            return;
-        }
-
-        source.candles = active[0].candles.map((candle, index) => ({
-            t: candle.t,
-            open: median(active.map((producer) => producer.candles[index].open)),
-            high: median(active.map((producer) => producer.candles[index].high)),
-            low: median(active.map((producer) => producer.candles[index].low)),
-            close: median(active.map((producer) => producer.candles[index].close)),
-        }));
-    }
-
-    function invert(candle) {
-        return {
-            t: candle.t,
-            open: 1 / candle.open,
-            high: 1 / candle.low,
-            low: 1 / candle.high,
-            close: 1 / candle.close,
-        };
-    }
-
-    function candlesFor(source) {
-        if (!source.candles || !source.candles.length) return [];
-        const raw = source.inverted ? source.candles.map(invert) : source.candles;
-        const base = raw[0].open;
-        return raw.map((candle) => ({
-            t: candle.t,
-            open: (100 * candle.open) / base,
-            high: (100 * candle.high) / base,
-            low: (100 * candle.low) / base,
-            close: (100 * candle.close) / base,
-        }));
-    }
+    const state = { style: "candles", sources: [], loaded: false };
+    let loadToken = 0;
 
     function rgba(hex, alpha) {
         const value = parseInt(hex.slice(1), 16);
@@ -124,53 +37,153 @@
         return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }
 
-    const state = {
-        seed: 1,
-        style: "candles",
-        sources: SOURCE_SPECS.map((spec) => ({
-            ...spec,
-            candles: null,
-            producers: (spec.producers || []).map((name) => ({ name, muted: false, candles: null })),
-        })),
-    };
+    function median(values) {
+        return OverlayData.median(values);
+    }
 
-    const plotArea = document.getElementById("plotArea");
-    const emptyState = document.getElementById("emptyState");
-    const chartTitle = document.getElementById("chartTitle");
-    const sourceCount = document.querySelector(".sources-count");
-
-    function regenerate() {
-        const market = buildMarket(mulberry32(state.seed * 977 + 13));
-        state.sources.forEach((source, index) => {
-            if (source.type === "feeds") {
-                source.producers.forEach((producer, producerIndex) => {
-                    producer.candles = generateSeries(
-                        market,
-                        state.seed + index * 101 + producerIndex * 37,
-                        source,
-                    );
-                });
-                aggregateFeed(source);
-            } else {
-                source.candles = generateSeries(market, state.seed + index * 101, source);
-            }
+    function readSources() {
+        const pools = {
+            books: COLORS.books.slice(),
+            feeds: COLORS.feeds.slice(),
+            pools: COLORS.pools.slice(),
+        };
+        return [...document.querySelectorAll("#sourcesBar .source-row")].map((row) => {
+            const type = row.dataset.type;
+            return {
+                row,
+                type,
+                kind: row.dataset.kind,
+                key: row.querySelector(".source-key").textContent.trim(),
+                assetA: row.dataset.a,
+                assetB: row.dataset.b,
+                assetId: row.dataset.asset,
+                poolId: row.dataset.pool,
+                inverted: row.classList.contains("inverted"),
+                muted: row.classList.contains("muted"),
+                color: pools[type].shift() || "#d8bc27",
+                data: null,
+                producers: [],
+            };
         });
+    }
+
+    function mapLimit(items, limit, fn) {
+        let next = 0;
+        async function worker() {
+            while (next < items.length) {
+                const index = next;
+                next += 1;
+                await fn(items[index], index);
+            }
+        }
+        const workers = Array.from({ length: Math.min(limit, items.length) }, worker);
+        return Promise.all(workers);
+    }
+
+    function invertCandle(candle) {
+        return {
+            t: candle.t,
+            o: 1 / candle.o,
+            h: 1 / candle.l,
+            l: 1 / candle.h,
+            c: 1 / candle.c,
+        };
+    }
+
+    function candlesFor(source) {
+        const raw = source.data && source.data.candles;
+        if (!raw || !raw.length) return [];
+
+        const oriented = raw.map((candle) => {
+            if (!candle) return null;
+            return source.inverted ? invertCandle(candle) : candle;
+        });
+        const first = oriented.find((candle) => candle && Number.isFinite(candle.o));
+        if (!first) return [];
+
+        return oriented.map((candle) => (candle ? {
+            t: candle.t,
+            o: (100 * candle.o) / first.o,
+            h: (100 * candle.h) / first.o,
+            l: (100 * candle.l) / first.o,
+            c: (100 * candle.c) / first.o,
+        } : null));
+    }
+
+    function feedPoints(source) {
+        if (!source.data || !source.data.grid) return [];
+        const active = source.producers.filter((producer) => !producer.muted && producer.samples.length);
+        if (!active.length) return [];
+
+        const byTime = new Map();
+        for (const producer of active) {
+            for (const sample of producer.samples) {
+                if (!byTime.has(sample.t)) byTime.set(sample.t, []);
+                byTime.get(sample.t).push(sample.price);
+            }
+        }
+
+        return OverlayData.gridKeys(source.data.grid).map((t) => {
+            const values = byTime.get(t);
+            return { t, price: values ? median(values) : null };
+        });
+    }
+
+    function pointsFor(source) {
+        const points = feedPoints(source);
+        if (!points.length) return [];
+
+        const oriented = points.map((point) => ({
+            t: point.t,
+            price: Number.isFinite(point.price)
+                ? (source.inverted ? 1 / point.price : point.price)
+                : null,
+        }));
+        const first = oriented.find((point) => Number.isFinite(point.price));
+        if (!first) return [];
+
+        return oriented.map((point) => ({
+            t: point.t,
+            price: Number.isFinite(point.price) ? (100 * point.price) / first.price : null,
+        }));
+    }
+
+    function hasData(source) {
+        return source.kind === "feed"
+            ? pointsFor(source).some((point) => Number.isFinite(point.price))
+            : candlesFor(source).some(Boolean);
     }
 
     function buildTraces() {
         return state.sources.map((source) => {
+            if (source.kind === "feed") {
+                const points = pointsFor(source);
+                const y = points.map((point) => point.price);
+                return {
+                    type: "scatter",
+                    mode: "lines",
+                    x: points.map((point) => new Date(point.t)),
+                    y,
+                    name: source.key,
+                    visible: !source.muted && y.some(Number.isFinite),
+                    connectgaps: true,
+                    line: { color: source.color, width: 2 },
+                    hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.2f}<extra></extra>`,
+                };
+            }
+
             const candles = candlesFor(source);
-            const x = candles.map((candle) => new Date(candle.t));
-            const visible = !source.muted && candles.length > 0;
+            const visible = !source.muted && candles.some(Boolean);
 
             if (state.style === "lines") {
                 return {
                     type: "scatter",
                     mode: "lines",
-                    x,
-                    y: candles.map((candle) => candle.close),
+                    x: candles.map((candle) => (candle ? new Date(candle.t) : null)),
+                    y: candles.map((candle) => (candle ? candle.c : null)),
                     name: source.key,
                     visible,
+                    connectgaps: false,
                     line: { color: source.color, width: 2 },
                     hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.2f}<extra></extra>`,
                 };
@@ -178,11 +191,11 @@
 
             return {
                 type: "candlestick",
-                x,
-                open: candles.map((candle) => candle.open),
-                high: candles.map((candle) => candle.high),
-                low: candles.map((candle) => candle.low),
-                close: candles.map((candle) => candle.close),
+                x: candles.map((candle) => (candle ? new Date(candle.t) : null)),
+                open: candles.map((candle) => (candle ? candle.o : null)),
+                high: candles.map((candle) => (candle ? candle.h : null)),
+                low: candles.map((candle) => (candle ? candle.l : null)),
+                close: candles.map((candle) => (candle ? candle.c : null)),
                 name: source.key,
                 visible,
                 increasing: {
@@ -204,8 +217,14 @@
         const count = state.sources.length;
         chartTitle.textContent = `${count} source${count === 1 ? "" : "s"}`;
         sourceCount.textContent = String(count);
-        emptyState.hidden = count !== 0;
-        plotArea.hidden = count === 0;
+
+        const dataCount = state.sources.filter(hasData).length;
+        const noData = state.loaded && count > 0 && dataCount === 0;
+        emptyState.hidden = count !== 0 && !noData;
+        emptyState.textContent = count === 0
+            ? "Add a price source from books, feeds, or pools to begin"
+            : "No trades in this range";
+        plotArea.hidden = count === 0 || noData;
         if (count === 0) return;
 
         const traces = buildTraces();
@@ -251,10 +270,10 @@
     }
 
     function restyleHighlight(source) {
-        if (!plotArea.data || source.muted || !source.candles || source._index === undefined) return;
+        if (!plotArea.data || source.muted || source._index === undefined) return;
         const indices = state.sources.map((item) => item._index);
 
-        if (state.style === "lines") {
+        if (state.style === "lines" || source.kind === "feed") {
             Plotly.restyle(plotArea, {
                 "line.width": state.sources.map((item) => (item === source ? 3.5 : 1.4)),
                 "line.color": state.sources.map((item) => rgba(item.color, item === source ? 1 : 0.2)),
@@ -298,9 +317,55 @@
         if (!source.feederCount) return;
         const total = source.producers.length;
         const active = source.producers.filter((producer) => !producer.muted).length;
+        if (!total) {
+            source.feederCount.textContent = "0";
+            source.feederCount.classList.remove("empty");
+            source.feederCount.title = "No price feeders in this range";
+            return;
+        }
         source.feederCount.textContent = active === total ? String(total) : `${active}/${total}`;
         source.feederCount.classList.toggle("empty", active === 0);
         source.feederCount.title = `${active} of ${total} price feeders active`;
+    }
+
+    function buildProducerList(source) {
+        const list = source.producersEl;
+        if (!list) return;
+        list.innerHTML = "";
+
+        for (const producer of source.producers) {
+            const row = document.createElement("div");
+            row.className = "producer-row";
+            if (producer.muted) row.classList.add("muted");
+
+            const name = document.createElement("span");
+            name.className = "producer-name";
+            name.textContent = producer.name;
+            name.title = producer.name;
+
+            const toggle = document.createElement("button");
+            toggle.className = "producer-toggle";
+            toggle.type = "button";
+            toggle.setAttribute("aria-pressed", String(producer.muted));
+            toggle.innerHTML = producer.muted ? EYE_OFF : EYE;
+            toggle.title = `${producer.muted ? "Unmute" : "Mute"} ${producer.name} feed`;
+
+            toggle.addEventListener("click", () => {
+                producer.muted = !producer.muted;
+                row.classList.toggle("muted", producer.muted);
+                toggle.classList.toggle("active", producer.muted);
+                toggle.setAttribute("aria-pressed", String(producer.muted));
+                toggle.innerHTML = producer.muted ? EYE_OFF : EYE;
+                toggle.title = `${producer.muted ? "Unmute" : "Mute"} ${producer.name} feed`;
+                updateFeederCount(source);
+                render();
+            });
+
+            row.append(name, toggle);
+            list.append(row);
+        }
+
+        updateFeederCount(source);
     }
 
     function bindProducers(source, row) {
@@ -311,7 +376,6 @@
         if (!list) return;
         source.producersEl = list;
         source.feederCount = row.querySelector(".feeder-count");
-        updateFeederCount(source);
 
         expandBtn.addEventListener("click", () => {
             const open = expandBtn.getAttribute("aria-expanded") === "true";
@@ -321,35 +385,10 @@
             list.hidden = open;
         });
 
-        [...list.querySelectorAll(".producer-row")].forEach((producerRow, index) => {
-            const producer = source.producers[index];
-            if (!producer) return;
-            producer.row = producerRow;
-
-            const toggle = producerRow.querySelector(".producer-toggle");
-            toggle.addEventListener("click", () => {
-                producer.muted = !producer.muted;
-                producerRow.classList.toggle("muted", producer.muted);
-                toggle.classList.toggle("active", producer.muted);
-                toggle.setAttribute("aria-pressed", String(producer.muted));
-                toggle.innerHTML = producer.muted ? EYE_OFF : EYE;
-                toggle.title = producer.muted
-                    ? `Unmute ${producer.name} feed`
-                    : `Mute ${producer.name} feed`;
-                aggregateFeed(source);
-                updateFeederCount(source);
-                render();
-            });
-        });
+        buildProducerList(source);
     }
 
     function bindRow(source, row) {
-        source.row = row;
-        source.inverted = row.classList.contains("inverted");
-        source.muted = row.classList.contains("muted");
-        source.color = COLORS[source.type].shift() || "#d8bc27";
-        source._index = undefined;
-
         row.title = source.key;
         row.style.setProperty("--trace-color", source.color);
         row.style.setProperty("--trace-glow", rgba(source.color, 0.42));
@@ -393,8 +432,41 @@
         bindProducers(source, row);
     }
 
-    const rows = document.querySelectorAll("#sourcesBar .source-row");
-    state.sources.forEach((source, index) => bindRow(source, rows[index]));
+    async function load(bypassCache) {
+        const token = loadToken + 1;
+        loadToken = token;
+        errorBanner.hidden = true;
+        progressLine.style.width = "35%";
+
+        const sources = state.sources.slice();
+        const range = { startMs: Date.now() - RANGE_MS, endMs: Date.now() };
+
+        try {
+            await mapLimit(sources, 4, async (source) => {
+                const data = await OverlayData.fetchSource(source, range, { bypassCache });
+                if (token !== loadToken) return;
+                source.data = data;
+                source.producers = (data.producers || []).map((producer) => ({ ...producer, muted: false }));
+                if (source.row.isConnected) buildProducerList(source);
+            });
+            if (token !== loadToken) return;
+
+            state.loaded = true;
+            progressLine.style.width = "100%";
+            render();
+            setTimeout(() => {
+                if (token === loadToken) progressLine.style.width = "0%";
+            }, 350);
+        } catch (error) {
+            if (token !== loadToken) return;
+            progressLine.style.width = "0%";
+            errorBanner.textContent = `Could not load data: ${error.message}`;
+            errorBanner.hidden = false;
+        }
+    }
+
+    state.sources = readSources();
+    state.sources.forEach((source) => bindRow(source, source.row));
 
     document.querySelectorAll(".plot-modes [data-style]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -407,15 +479,13 @@
     });
 
     document.getElementById("refreshBtn").addEventListener("click", () => {
-        state.seed += 1;
-        regenerate();
-        render();
+        OverlayData.clearCache();
+        load(true);
     });
 
     window.addEventListener("resize", () => {
         if (state.sources.length) Plotly.Plots.resize(plotArea);
     });
 
-    regenerate();
-    render();
+    load(false);
 })();

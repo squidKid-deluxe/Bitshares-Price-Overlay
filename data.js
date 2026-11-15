@@ -373,6 +373,8 @@ const OverlayData = (function () {
         parseOhlc,
         parseFeed,
         fetchSource,
+        gridKeys,
+        median,
     };
 })();
 
