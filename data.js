@@ -269,6 +269,98 @@ const OverlayData = (function () {
         };
     }
 
+    function firstField(hit, field) {
+        const values = hit && hit.fields && hit.fields[field];
+        return Array.isArray(values) && values.length ? values[0] : undefined;
+    }
+
+    function parseOhlc(response) {
+        const buckets = (response && response.aggregations && response.aggregations.d
+            && response.aggregations.d.buckets) || [];
+        return buckets.map((bucket) => {
+            if (!bucket.doc_count) return null;
+            const open = bucket.open && bucket.open.top && bucket.open.top[0];
+            const close = bucket.close && bucket.close.top && bucket.close.top[0];
+            const o = open && open.metrics ? open.metrics.px : undefined;
+            const c = close && close.metrics ? close.metrics.px : undefined;
+            const h = bucket.hi ? bucket.hi.value : undefined;
+            const l = bucket.lo ? bucket.lo.value : undefined;
+            if (![o, h, l, c].every(Number.isFinite)) return null;
+            return { t: bucket.key, o, h, l, c };
+        });
+    }
+
+    function median(values) {
+        const sorted = values.slice().sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    function gridKeys(grid) {
+        const step = grid.seconds * 1000;
+        const keys = [];
+        for (let t = Math.floor(grid.startMs / step) * step; t <= grid.endMs; t += step) keys.push(t);
+        return keys;
+    }
+
+    function parseFeed(response, grid) {
+        const buckets = (response && response.aggregations && response.aggregations.by_producer
+            && response.aggregations.by_producer.buckets) || [];
+        const producers = [];
+
+        for (const producer of buckets) {
+            const samples = [];
+            const times = (producer.d && producer.d.buckets) || [];
+            for (const bucket of times) {
+                if (!bucket.doc_count) continue;
+                const hit = bucket.last && bucket.last.hits && bucket.last.hits.hits
+                    && bucket.last.hits.hits[0];
+                const base = firstField(hit, FEED_BASE);
+                const quote = firstField(hit, FEED_QUOTE);
+                if (!Number.isFinite(base) || !Number.isFinite(quote) || !quote) continue;
+                samples.push({ t: bucket.key, price: base / quote });
+            }
+            if (samples.length) producers.push({ name: producer.key, samples });
+        }
+
+        const byTime = new Map();
+        for (const producer of producers) {
+            for (const sample of producer.samples) {
+                if (!byTime.has(sample.t)) byTime.set(sample.t, []);
+                byTime.get(sample.t).push(sample.price);
+            }
+        }
+
+        const points = gridKeys(grid).map((t) => {
+            const values = byTime.get(t);
+            return { t, price: values ? median(values) : null };
+        });
+
+        return { producers, points };
+    }
+
+    async function fetchSource(source, range, options) {
+        const interval = bucketInterval(range.startMs, range.endMs);
+        const grid = {
+            startMs: range.startMs,
+            endMs: range.endMs,
+            label: interval.label,
+            seconds: interval.seconds,
+        };
+
+        if (source.kind === "feed") {
+            const response = await runSearch(buildFeedQuery(source.assetId, grid), options);
+            const parsed = parseFeed(response, grid);
+            return { kind: "feed", grid, producers: parsed.producers, points: parsed.points, candles: null };
+        }
+
+        const response = source.kind === "pool"
+            ? await runSearch(buildPoolQuery(source.poolId, source.assetA, grid), options)
+            : await runSearch(buildFillQuery(source.assetA, source.assetB, grid), options);
+
+        return { kind: source.kind, grid, candles: parseOhlc(response), points: null, producers: null };
+    }
+
     return {
         TARGET_POINTS,
         BUCKET_STEPS,
@@ -278,6 +370,9 @@ const OverlayData = (function () {
         buildFeedQuery,
         runSearch,
         clearCache,
+        parseOhlc,
+        parseFeed,
+        fetchSource,
     };
 })();
 
