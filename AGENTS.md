@@ -99,6 +99,8 @@ The left sidebar search now implements this: searching Books/Feeds/Pools runs pe
 
 Books match `A:B` only (colon-delimited pair). Feeds match a single asset symbol. Pools match a pool ID directly (`1.19.66`) or a pair (`BTS:HONEST.BTC`), using op type 63 swap history for pool→pair lookup.
 
+Search errors (ES down, malformed response) are shown via `#errorBanner` with a 5-second auto-dismiss; the search popover is hidden on error. Duplicate keys get ` (id)` appended (pool ID for pools, asset ID for books/feeds).
+
 ## Next work
 
 - Extend the display rule to a pool colliding with a book for the same pair. The default `BTS:XBTSX.BTC` book and hidden pool share a key; only the type icon separates them.

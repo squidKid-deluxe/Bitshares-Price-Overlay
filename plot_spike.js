@@ -529,6 +529,15 @@
             return pool[0] || "#d8bc27";
         })();
 
+        // Duplicate detection: if an existing source has the same resolved key,
+        // disambiguate by appending the pool id (or asset id for books/feeds).
+        let displayKey = key;
+        const existingKey = state.sources.some((s) => s.key === key);
+        if (existingKey) {
+            const suffix = poolId ? ` (${poolId})` : ` (${assetId || assetA || assetB})`;
+            displayKey = `${key}${suffix}`;
+        }
+
         const row = document.createElement("div");
         row.className = "source-row";
         row.dataset.type = type;
@@ -550,7 +559,7 @@
 
         const keySpan = document.createElement("span");
         keySpan.className = "source-key";
-        keySpan.textContent = key;
+        keySpan.textContent = displayKey;
 
         let feederCountSpan = null;
         if (type === "feeds") {
@@ -591,7 +600,7 @@
             row,
             type,
             kind: dataType,
-            key,
+            key: displayKey,
             assetA,
             assetB,
             assetId,

@@ -82,8 +82,8 @@ function poolMustClause(assetAId, assetBId) {
     return {
         bool: {
             must: [
-                { term: { "operation_history.operation_result_object.data_object.paid.asset_id.keyword": assetAId } },
-                { term: { "operation_history.operation_result_object.data_object.received.asset_id.keyword": assetBId } },
+                { term: { "operation_history.operation_result_object.data_object.amount_to_sell.asset_id.keyword": assetAId } },
+                { term: { "operation_history.operation_result_object.data_object.min_to_receive.asset_id.keyword": assetBId } },
             ],
         },
     };
@@ -116,16 +116,44 @@ async function searchForPoolByAssets(assetAId, assetBId) {
         const op = hit._source.operation_history.op_object;
         if (seen.has(op.pool)) continue;
         seen.add(op.pool);
+        const aEntry = await resolveSymbolById(op.amount_to_sell?.asset_id);
+        const bEntry = await resolveSymbolById(op.min_to_receive?.asset_id);
         results.push(searchResult(op.pool, "pools", {
             kind: "pools",
             dataType: "pool",
             poolId: op.pool,
-            assetA: op.asset_a,
-            assetB: op.asset_b,
-            key: op.pool,
+            assetA: op.amount_to_sell?.asset_id,
+            assetB: op.min_to_receive?.asset_id,
+            key: `${aEntry?.symbol ?? op.amount_to_sell?.asset_id}:${bEntry?.symbol ?? op.min_to_receive?.asset_id}`,
         }));
     }
     return results;
+}
+
+async function resolveSymbolById(assetId) {
+    if (!assetId) return null;
+    try {
+        const response = await OverlayData.fetchES({
+            size: 1,
+            _source: ["operation_history.op_object.symbol", "operation_history.op_object.precision", "operation_history.operation_result_object.data_string"],
+            query: {
+                bool: {
+                    filter: [
+                        { match: { operation_type: "10" } },
+                        { term: { "operation_history.operation_result_object.data_string": assetId } },
+                    ],
+                },
+            },
+        });
+        const hit = response.hits.hits[0];
+        if (!hit) return null;
+        const op = hit._source.operation_history.op_object;
+        const result = hit._source.operation_history.operation_result_object;
+        const entry = { id: result.data_string, precision: op.precision, symbol: op.symbol };
+        return entry;
+    } catch (e) {
+        return null;
+    }
 }
 
 async function searchForPool(term) {
@@ -135,13 +163,36 @@ async function searchForPool(term) {
     if (terms.length === 1) {
         const maybePoolId = terms[0];
         if (/^\d+\.\d+\.\d+$/.test(maybePoolId)) {
+            // Resolve the pool's asset pair from its swap history.
+            const response = await OverlayData.fetchES({
+                size: 1,
+                _source: ["operation_history.op_object"],
+                query: {
+                    bool: {
+                        filter: [
+                            { match: { operation_type: "63" } },
+                            { term: { "operation_history.op_object.pool.keyword": maybePoolId } },
+                        ],
+                    },
+                },
+            });
+            const hit = response.hits.hits[0];
+            let assetAId = null;
+            let assetBId = null;
+            if (hit) {
+                const op = hit._source.operation_history.op_object;
+                assetAId = op.amount_to_sell?.asset_id;
+                assetBId = op.min_to_receive?.asset_id;
+            }
+            const aEntry = assetAId ? await resolveSymbolById(assetAId) : null;
+            const bEntry = assetBId ? await resolveSymbolById(assetBId) : null;
             results.push(searchResult(maybePoolId, "pools", {
                 kind: "pools",
                 dataType: "pool",
                 poolId: maybePoolId,
-                assetA: null,
-                assetB: null,
-                key: maybePoolId,
+                assetA: assetAId,
+                assetB: assetBId,
+                key: `${aEntry?.symbol ?? assetAId}:${bEntry?.symbol ?? assetBId}`,
             }));
         } else {
             const entry = await resolveSymbol(terms[0]);
@@ -156,8 +207,8 @@ async function searchForPool(term) {
                             {
                                 bool: {
                                     should: [
-                                        { term: { "operation_history.operation_result_object.data_object.paid.asset_id.keyword": entry.id } },
-                                        { term: { "operation_history.operation_result_object.data_object.received.asset_id.keyword": entry.id } },
+                                        { term: { "operation_history.operation_result_object.data_object.amount_to_sell.asset_id.keyword": entry.id } },
+                                        { term: { "operation_history.operation_result_object.data_object.min_to_receive.asset_id.keyword": entry.id } },
                                     ],
                                     minimum_should_match: 1,
                                 },
@@ -171,13 +222,15 @@ async function searchForPool(term) {
                 const op = hit._source.operation_history.op_object;
                 if (seen.has(op.pool)) continue;
                 seen.add(op.pool);
+                const aEntry = await resolveSymbolById(op.amount_to_sell?.asset_id);
+                const bEntry = await resolveSymbolById(op.min_to_receive?.asset_id);
                 results.push(searchResult(op.pool, "pools", {
                     kind: "pools",
                     dataType: "pool",
                     poolId: op.pool,
-                    assetA: op.asset_a,
-                    assetB: op.asset_b,
-                    key: op.pool,
+                    assetA: op.amount_to_sell?.asset_id,
+                    assetB: op.min_to_receive?.asset_id,
+                    key: `${aEntry?.symbol ?? op.amount_to_sell?.asset_id}:${bEntry?.symbol ?? op.min_to_receive?.asset_id}`,
                 }));
             }
         }
@@ -193,6 +246,7 @@ async function searchForPool(term) {
 if (typeof window !== "undefined") {
     window.Search = {
         resolveSymbol,
+        resolveSymbolById,
         searchForBook,
         searchForFeed,
         searchForPool,
@@ -201,6 +255,7 @@ if (typeof window !== "undefined") {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         resolveSymbol,
+        resolveSymbolById,
         searchForBook,
         searchForFeed,
         searchForPool,

@@ -267,6 +267,10 @@
                 renderResults(s.popoverId, results);
             } catch (e) {
                 popover.hidden = true;
+                const banner = document.getElementById("errorBanner");
+                banner.textContent = `Search error for "${term}": ${e.message}`;
+                banner.hidden = false;
+                setTimeout(() => { banner.hidden = true; }, 5000);
             }
         }, 500));
 
