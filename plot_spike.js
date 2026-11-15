@@ -143,14 +143,25 @@
             if (firstTrade < 0) firstTrade = index;
             lastTrade = index;
         });
+        const firstTradeCandle = byTime.get(keys[firstTrade]);
+        const lastTradeCandle = byTime.get(keys[lastTrade]);
 
         let previous = null;
         return keys.map((t, index) => {
-            if (index < firstTrade || index > lastTrade) return null;
             const candle = byTime.get(t);
             if (candle) {
                 previous = candle.c;
                 return candle;
+            }
+            // Flat candles at the nearest close fill leading/trailing buckets
+            // so every trace spans the full range.
+            if (index < firstTrade) {
+                const c = firstTradeCandle.c;
+                return { t, o: c, h: c, l: c, c };
+            }
+            if (index > lastTrade) {
+                const c = lastTradeCandle.c;
+                return { t, o: c, h: c, l: c, c };
             }
             return { t, o: previous, h: previous, l: previous, c: previous };
         });
@@ -172,10 +183,32 @@
         const base = OverlayData.priceFactor(precisions[source.assetId], precisions[quoteId]);
         const factor = source.inverted ? 1 / base : base;
 
-        return points.map((point) => {
+        const oriented = points.map((point) => {
             if (!Number.isFinite(point.price) || point.price <= 0) return { t: point.t, price: null };
-            const oriented = source.inverted ? 1 / point.price : point.price;
-            return { t: point.t, price: oriented * factor };
+            const orientedPrice = source.inverted ? 1 / point.price : point.price;
+            return { t: point.t, price: orientedPrice * factor };
+        });
+
+        // Fill leading/trailing null buckets with the nearest price so every
+        // feed line spans the full range. Interior gaps stay null; connectgaps
+        // bridges them on the plot.
+        let firstValid = -1;
+        let lastValid = -1;
+        for (let i = 0; i < oriented.length; i += 1) {
+            if (Number.isFinite(oriented[i].price)) {
+                if (firstValid < 0) firstValid = i;
+                lastValid = i;
+            }
+        }
+        if (firstValid < 0) return [];
+        const firstPrice = oriented[firstValid].price;
+        const lastPrice = oriented[lastValid].price;
+
+        return oriented.map((point, i) => {
+            if (Number.isFinite(point.price)) return point;
+            if (i < firstValid) return { t: point.t, price: firstPrice };
+            if (i > lastValid) return { t: point.t, price: lastPrice };
+            return point;
         });
     }
 

@@ -67,7 +67,7 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Pools and fills draw candlesticks. Feeds draw a line in both styles.
 - Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
 - Pass nulls through to Plotly for empty buckets. Never build an x coordinate from a null candle: `new Date(null)` is 1970 and stretches the x axis.
-- Empty buckets between a source's first and last trade draw a flat candle with `open = high = low = close = previous close`. Buckets before the first trade and after the last stay null. This applies to books and pools in both Candles and Lines styles.
+- Empty buckets between a source's first and last trade draw a flat candle with `open = high = low = close = previous close`. Leading and trailing buckets outside that span repeat the nearest close so every trace spans the full range. This applies to books and pools in both Candles and Lines styles.
 - Feed lines use `connectgaps: true` because a published value persists between updates. Empty buckets at the start of a range still render as gaps.
 - Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover. Restyle line traces and candlestick traces as two groups: `line.*` on feeds (and everything in Lines mode), `increasing.*`/`decreasing.*` on candles. One call must never leave a style that the matching normal-state call cannot undo.
 - Refresh and range reloads keep per-feeder mutes by producer name. Rebuilding producer rows must not resurrect muted feeders.
