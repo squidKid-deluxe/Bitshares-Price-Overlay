@@ -73,19 +73,22 @@ const OverlayData = (function () {
         return error.status === undefined || error.status === 429 || error.status >= 500;
     }
 
-    async function execute(body, signal) {
-        const url = `${ES_SEARCH}?wait_for_completion_timeout=30s&keep_alive=5m`;
-        let wrapper;
+    async function requestWithRetry(url, body, signal, method) {
         try {
-            wrapper = await request(url, body, signal);
+            return await request(url, body, signal, method);
         } catch (error) {
             if ((signal && signal.aborted) || !isRetryable(error)) throw error;
             await new Promise((resolve) => setTimeout(resolve, 400));
-            wrapper = await request(url, body, signal);
+            return request(url, body, signal, method);
         }
+    }
+
+    async function execute(body, signal) {
+        const url = `${ES_SEARCH}?wait_for_completion_timeout=30s&keep_alive=5m`;
+        let wrapper = await requestWithRetry(url, body, signal);
 
         for (let poll = 0; wrapper && wrapper.is_running && poll < POLL_LIMIT; poll += 1) {
-            wrapper = await request(
+            wrapper = await requestWithRetry(
                 `${ES_BASE}/_async_search/${encodeURIComponent(wrapper.id)}?wait_for_completion_timeout=60s`,
                 null,
                 signal,
@@ -98,8 +101,8 @@ const OverlayData = (function () {
         if (wrapper.response.timed_out) throw new Error("Elasticsearch query timed out");
 
         const response = wrapper.response;
-        if (response.is_partial || (response._shards && response._shards.failed)) {
-            const failure = response.failures && response.failures[0];
+        if (wrapper.is_partial || (response._shards && response._shards.failed)) {
+            const failure = response._shards && response._shards.failures && response._shards.failures[0];
             const reason = failure && failure.reason
                 ? (failure.reason.reason || failure.reason.type || String(failure.reason))
                 : "unknown shard failure";

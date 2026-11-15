@@ -314,6 +314,12 @@
             source.feederCount.classList.remove("empty");
             return;
         }
+        if (!source.data) {
+            source.feederCount.textContent = "";
+            source.feederCount.title = "Feeder data unavailable";
+            source.feederCount.classList.remove("empty");
+            return;
+        }
         const total = source.producers.length;
         const active = source.producers.filter((producer) => !producer.muted).length;
         if (!total) {
@@ -437,7 +443,7 @@
         if (loadController) loadController.abort();
         const controller = new AbortController();
         loadController = controller;
-        const timeout = setTimeout(() => controller.abort(), 120000);
+        const timeout = setTimeout(() => controller.abort(new DOMException("Load timed out after 120 s", "TimeoutError")), 120000);
 
         errorBanner.hidden = true;
         progressLine.style.width = "35%";
@@ -447,28 +453,34 @@
         const range = { startMs: now - RANGE_MS, endMs: now };
         const failures = [];
 
-        await mapLimit(sources, 4, async (source) => {
-            if (token !== loadToken) return;
-            try {
-                const data = await OverlayData.fetchSource(source, range, {
-                    bypassCache,
-                    signal: controller.signal,
-                });
-                if (token !== loadToken || !state.sources.includes(source)) return;
-                const mutes = new Map((source.producers || []).map((producer) => [producer.name, producer.muted]));
-                source.data = data;
-                source.producers = (data.producers || []).map((producer) => ({
-                    ...producer,
-                    muted: mutes.get(producer.name) || false,
-                }));
-                if (source.row.isConnected) buildProducerList(source);
-            } catch (error) {
-                if (token !== loadToken || !state.sources.includes(source)) return;
-                failures.push({ key: source.key, message: error.message });
-            }
-        });
+        try {
+            await mapLimit(sources, 4, async (source) => {
+                if (token !== loadToken) return;
+                try {
+                    const data = await OverlayData.fetchSource(source, range, {
+                        bypassCache,
+                        signal: controller.signal,
+                    });
+                    if (token !== loadToken || !state.sources.includes(source)) return;
+                    const mutes = new Map((source.producers || []).map((producer) => [producer.name, producer.muted]));
+                    source.data = data;
+                    source.producers = (data.producers || []).map((producer) => ({
+                        ...producer,
+                        muted: mutes.get(producer.name) || false,
+                    }));
+                    if (source.row.isConnected) buildProducerList(source);
+                } catch (error) {
+                    if (token !== loadToken || !state.sources.includes(source)) return;
+                    failures.push({ key: source.key, message: error.message });
+                    source.data = null;
+                    source.producers = [];
+                    if (source.row.isConnected) buildProducerList(source);
+                }
+            });
+        } finally {
+            clearTimeout(timeout);
+        }
 
-        clearTimeout(timeout);
         if (token !== loadToken) return;
 
         if (failures.length) {
@@ -480,16 +492,20 @@
             errorBanner.hidden = false;
         }
 
-        if (failures.length && failures.length === sources.length) return;
-
-        state.loaded = true;
-        state.sources.forEach(updateFeederCount);
-        render();
-        if (!failures.length) {
-            progressLine.style.width = "100%";
-            setTimeout(() => {
-                if (token === loadToken) progressLine.style.width = "0%";
-            }, 350);
+        try {
+            if (failures.length < sources.length) state.loaded = true;
+            state.sources.forEach(updateFeederCount);
+            render();
+            if (!failures.length) {
+                progressLine.style.width = "100%";
+                setTimeout(() => {
+                    if (token === loadToken) progressLine.style.width = "0%";
+                }, 350);
+            }
+        } catch (error) {
+            progressLine.style.width = "0%";
+            errorBanner.textContent = `Could not draw the plot: ${error.message}`;
+            errorBanner.hidden = false;
         }
     }
 

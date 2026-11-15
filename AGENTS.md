@@ -45,7 +45,7 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 
 - History comes from `https://es.bitshares.dev/bitshares-*/_async_search`. Requests use `wait_for_completion_timeout=30s`; if the wrapper still reports `is_running`, poll the async search id. POSTs also send `keep_alive=5m`.
 - Transport errors retry once after 400 ms only for network failures, 429, and 5xx. A 4xx is deterministic and is raised immediately.
-- A 200 response with `is_partial` or `_shards.failed` is an error, not a series with holes. The thrown message names the first shard failure reason.
+- A wrapper with `is_partial` or a response with `_shards.failed` is an error, not a series with holes. The thrown message names the first shard failure reason from `_shards.failures`.
 - The grid snaps to whole buckets before the query is built: start floors to the bucket, end uses the bucket containing the range end. Two loads a few milliseconds apart therefore produce identical request bodies and share one cache entry.
 - Prices are not stored numbers; they are ratios of two amounts. Each pool and fill query declares a runtime field `px` that orients the ratio by asset id, then aggregates `min`/`max` plus `top_metrics` ascending and descending per `date_histogram` bucket. Only four numbers per bucket come back.
 - Pool swaps are op type 63 with `operation_result_object.data_object.paid` and `received`.
@@ -69,7 +69,7 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Feed lines use `connectgaps: true` because a published value persists between updates. Empty buckets at the start of a range still render as gaps.
 - Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover. Restyle line traces and candlestick traces as two groups: `line.*` on feeds (and everything in Lines mode), `increasing.*`/`decreasing.*` on candles. One call must never leave a style that the matching normal-state call cannot undo.
 - Refresh and range reloads keep per-feeder mutes by producer name. Rebuilding producer rows must not resurrect muted feeders.
-- One source failing does not discard the rest. Loads settle per source, render every success, and list the failures in the banner. A failure from a source removed mid-load is ignored.
+- One source failing does not discard the rest. Loads settle per source, render every success, and list the failures in the banner. The failed source's trace is dropped so it cannot show stale candles beside fresh ones. A failure from a source removed mid-load is ignored.
 - Turn off the Plotly legend and the x-axis rangeslider. The right sidebar is the legend; the rangeslider steals plot height.
 - Candles get unreadable past roughly three or four overlaid sources. The Style switch offers close-price lines as the fallback.
 
@@ -102,7 +102,9 @@ This rule is documented only. It is not implemented yet because the search field
 ## Next work
 
 - Wire the left sidebar search to add sources: asset lookup, pool discovery, duplicate handling, and the pool `base:quote` display rule.
+- Extend the display rule to a pool colliding with a book for the same pair. Both hard-coded `BTS:HONEST` rows currently share a key; only the type icon separates them.
 - Wire the range presets and Plot button to refetch the selected range.
 - Resolve producer account IDs to names through the RPC pool.
 - Decide whether feed liveness should follow `feed_lifetime_sec`.
+- Delete abandoned async searches by id. `keep_alive=5m` bounds them today.
 - Split `data.js` into a pure core and an impure app module if it grows. Today it mixes query building with fetching, which is acceptable while one file still fits in context.
