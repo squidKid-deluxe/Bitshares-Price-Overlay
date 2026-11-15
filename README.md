@@ -4,18 +4,26 @@ A browser tool for overlaying multiple BitShares price sources — order books, 
 
 ## Status
 
-Mockup plus a synthetic plotting spike. `index.html` and `main.css` define the layout and visual feel. `plot_spike.js` renders five synthetic sources with Plotly so the candle overlay can be reviewed. Nothing is wired to Elasticsearch or the RPC pool.
+Working data overlay. Five hard-coded sources are fetched from the public BitShares Elasticsearch cluster. Pools and executed order-book fills draw true per-bucket OHLC; feeds draw the median of their unmuted producers. The left sidebar search fields, range presets, and Plot button are still inert.
 
-## Intended features
+## Features
 
-- One chart, many traces: add books, feeds, or pools by token pair (e.g. `BTS:HONEST`, `HONEST.BTC`).
-- Left sidebar: range controls at the top (presets 24H / 7D / 30D / 90D / 1Y, custom From/To, Plot), then three vertically separated source sections — Books, Feeds, and Pools — each with its own search field.
-- Right sidebar: a fixed-width vertical list of the chosen sources, each row with a type icon and invert, mute/hide, and remove buttons. Row hover brightens that source's trace in the plot.
-- Feed rows expand to list their price feeders, each with an independent mute toggle. The feed trace is the median of its unmuted feeders.
+- One chart, many traces: books, feeds, and pools share one x axis and one y axis, rebased to 100 at the first value so different quote units line up.
+- Right sidebar: a fixed-width list of chosen sources, each row with a type icon and invert, mute/hide, and remove buttons. Row hover brightens that source's trace.
+- Feed rows expand to list their price feeders, each with an independent mute toggle. The feed line is the median of its unmuted feeders, and the row shows a compact active/total count.
 - Center: the source count, a candle/line style switch, Refresh, and a plot that fills the remaining area.
-- Each added source becomes its own color-coded candlestick trace, rebased to 100 at the start of the range so different quote units can share one axis.
-- Pool rows always show `base:quote`; duplicates are disambiguated with the pool ID in parentheses. See `AGENTS.md`.
+- Pools and fills use true OHLC computed inside Elasticsearch, not resampled client-side. Only four numbers per time bucket leave the cluster.
 - Dark theme, CSS variables, no build step, opens directly in a browser.
+
+## How the data works
+
+`data.js` picks one bucket grid from the range (about 2,000 buckets), then asks Elasticsearch for `min`, `max`, and the first and last price per bucket through a runtime field that orients the amount ratio by asset id. Empty buckets stay in the grid as nulls so every trace shares the same timestamps.
+
+- Pools: op type 63, `paid` and `received`.
+- Books: executed fills, op type 4, `pays` and `receives`.
+- Feeds: one last publish per producer per bucket, medianed on the shared grid.
+
+Asset precision is not needed because every series is rebased. See `AGENTS.md` for the measured query costs and the known simplifications.
 
 ## Repos this combines ideas from
 
@@ -25,8 +33,8 @@ Mockup plus a synthetic plotting spike. `index.html` and `main.css` define the l
 
 ## Run
 
-Open `index.html` directly in a browser. The plot spike loads Plotly from `cdn.plot.ly`, so it needs network access. No build step or dev server required.
+Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and data comes from `es.bitshares.dev`, so it needs network access. No build step or dev server required.
 
 ## Next
 
-Functionality is not yet implemented beyond the synthetic plot spike. Review the overlay first, then decide on data sources, bucketing, per-trace inversion, and the pure-core / app split before any real code is written.
+Wire the left sidebar search to add sources, connect the range controls to refetching, and resolve producer account IDs to names.

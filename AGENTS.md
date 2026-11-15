@@ -2,19 +2,22 @@
 
 ## Status
 
-Static layout plus a throwaway plotting spike. `index.html` and `main.css` define layout and visual feel. `plot_spike.js` generates synthetic OHLC data and renders it with Plotly so the candle overlay can be reviewed. Nothing is wired to Elasticsearch or the RPC pool. Do not treat the spike as production code.
+Working data overlay. `index.html` and `main.css` define layout and visual feel. `data.js` holds the bucket grid, Elasticsearch query builders, async search runner, cache, and response parsers. `plot_spike.js` builds sources from the right sidebar, fetches their series, and renders one trace per source.
+
+The five rows in the right sidebar are still hard-coded with asset and pool IDs. The left sidebar search fields, range presets, and Plot button are not wired. Refresh is wired and bypasses the cache.
 
 ## Run
 
-Open `index.html` directly in a browser. The plot spike loads Plotly from `cdn.plot.ly`, so it needs network access. No build step, bundler, or dev server.
+Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and data comes from `https://es.bitshares.dev`, so it needs network access. No build step, bundler, or dev server. The Elasticsearch endpoint allows the `null` origin, so `file://` works.
 
 ## Project structure
 
 - `index.html` - Entry point: left sidebar, chart area, right sources sidebar.
 - `main.css` - Dark theme, CSS variables, sidebars, search fields, source rows, range control, and chart-area styles.
-- `plot_spike.js` - Throwaway synthetic-data renderer for the candle-overlay spike.
-- `README.md` - Intent and intended features.
-- `AGENTS.md` - This file.
+- `data.js` - Data layer: bucket grid, ES query builders, async search with polling and cache, OHLC and feed parsers.
+- `plot_spike.js` - App: source descriptors from the DOM, fetch orchestration, trace construction, and row controls.
+- `docs/superpowers/plans/` - Implementation plans.
+- `README.md` - Intent and current status.
 
 ## Layout conventions
 
@@ -33,27 +36,42 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Actions: invert (swap base and quote), mute/hide (keep the source but drop it from the plot), and remove.
 - Inverted and muted are independent states. An inverted row highlights its key and its invert button; a muted row dims and strikes through its key.
 - Hovering or focusing a row brightens that source's trace and dims the others. The row border and icon also glow in the trace color.
-- Feed rows have an expand control. Expanding reveals one row per price feeder (producer), each with its own mute toggle. The feed is one trace built from the median of its unmuted feeders, not one trace per feeder. Muting every feeder removes the feed trace while leaving the source row in place.
+- Feed rows have an expand control. Expanding reveals one row per fetched price feeder (producer), each with its own mute toggle. The feed is one line built from the median of its unmuted feeders, not one trace per feeder. Muting every feeder removes the feed trace while leaving the source row in place.
 - A feed row carries a small feeder count after the key: `3` when every feeder is active, `2/3` when some are muted, and `0/3` in red when none are active. Keep it plain text, not another badge, so the row does not get crowded.
+- Producer names are currently raw account IDs (`1.2.x`). Resolving them to account names needs the RPC pool, which is not wired.
 - The left sidebar's search fields add sources; the right sidebar manages sources already added. Do not put remove/invert/mute controls into the left sidebar.
 
-## Plot spike
+## Data layer
 
-The spike in `plot_spike.js` renders five synthetic sources so the candle overlay can be judged. It is throwaway code, not a data layer.
+- History comes from `https://es.bitshares.dev/bitshares-*/_async_search`. Requests use `wait_for_completion_timeout=30s`; if the wrapper still reports `is_running`, poll the async search id.
+- Prices are not stored numbers; they are ratios of two amounts. Each pool and fill query declares a runtime field `px` that orients the ratio by asset id, then aggregates `min`/`max` plus `top_metrics` ascending and descending per `date_histogram` bucket. Only four numbers per bucket come back.
+- Pool swaps are op type 63 with `operation_result_object.data_object.paid` and `received`.
+- Book history uses executed fills, op type 4 (`fill_order`), with `pays` and `receives`. It is not posted limit-order prices.
+- Feeds read `feed.settlement_price.base.amount` and `quote.amount`, one `top_hits` per producer per bucket. The feed line is the median of the unmuted producers on the shared grid.
+- Every source shares one bucket grid for a given range. The grid is chosen from the range alone, targets 2,000 buckets, and uses `min_doc_count: 0` with `extended_bounds` so empty buckets stay in the grid.
+- Per-producer feed histograms stay sparse (`min_doc_count: 1`). Expanding the full grid for up to 50 producers would return up to 100k buckets.
+- Feeds currently skip the chain's `feed_lifetime_sec` and `minimum_feeds` rules. A producer counts if it published inside the bucket. Revisit when RPC metadata is wired.
+- Asset precision is intentionally unused. Every series is rebased to 100, which cancels the precision factor. Absolute price display is out of scope.
 
-Overlay rules learned from the spike:
+## Plot rules
 
-- One candlestick trace per source, all sharing one x axis and one y axis.
+- One trace per source, all sharing one x axis and one y axis.
 - All sources must be bucketed onto the same timestamps before plotting. If traces carry different x values, their candles sit at different x positions and read as interleaved columns instead of an overlay.
-- Rebase every source to 100 at the start of the range (`100 * value / firstOpen`). Sources can be quoted in different units (HONEST/BTS, HONEST/BTC), so raw prices cannot share a y axis. Native prices are only valid when every source shares the same quote asset.
-- Apply inversion before rebasing.
+- Rebase every source to 100 at the first non-null value. Sources can be quoted in different units, so raw prices cannot share a y axis.
+- Apply inversion before rebasing. Inverting a rebased series is equivalent to `10000 / y`.
+- Pools and fills draw candlesticks. Feeds draw a line in both styles.
 - Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
+- Pass nulls through to Plotly for empty buckets. Never build an x coordinate from a null candle: `new Date(null)` is 1970 and stretches the x axis.
+- Feed lines use `connectgaps: true` because a published value persists between updates. Empty buckets at the start of a range still render as gaps.
 - Row hover uses `Plotly.restyle` to raise the hovered trace's fill alpha and line width, and lower the others. Do not rebuild the whole plot on hover.
-- Feed sources are synthetic groups of producers. The feed trace is the median of the unmuted producers' OHLC values per bucket; a producer toggle reaggregates and redraws.
 - Turn off the Plotly legend and the x-axis rangeslider. The right sidebar is the legend; the rangeslider steals plot height.
 - Candles get unreadable past roughly three or four overlaid sources. The Style switch offers close-price lines as the fallback.
-- Plotly candlesticks are SVG. Cap the bucket count per source (roughly a few hundred candles) or switch to lines; thousands of candles per source will stall the page.
-- Invert, mute, remove, and Refresh are wired in the spike. The Plot button and range presets are not.
+
+## Measured limits
+
+- 2,179 buckets (90 days hourly) cost about 535 KB per source and finish in tens of milliseconds.
+- A 5-year daily pool query over 20k swaps takes about 0.6 s. The same range for a busy order-book pair (1.47M fills) takes about 12 s and must use async polling.
+- Cap each trace at 2,000 buckets. Ten sources at that size is roughly 5 MB of JSON.
 
 ## Pool source display rule
 
@@ -67,7 +85,7 @@ base:quote (1.19.58)
 
 Only add the `(id)` suffix when needed to distinguish duplicates; a unique pair stays clean as `base:quote`.
 
-This rule is documented only. It is not implemented in the static mockup.
+This rule is documented only. It is not implemented yet because the search fields do not add sources.
 
 ## Style
 
@@ -75,11 +93,10 @@ This rule is documented only. It is not implemented in the static mockup.
 - Keep contrast readable: headers use the full text color, not the faint color.
 - Gold (`--gold`) is the primary accent, used for the Plot button and focus rings. Do not use it for every border.
 
-## Target organization (not yet built)
+## Next work
 
-When functionality is added, follow the `feed-graph-js` organization:
-
-- A pure core module (`price_overlay_core.js`, UMD-wrapped) for parsing, bucket selection, range math, trace specs, and source-row display formatting. Shareable by the browser and Node tests.
-- An impure app module (`price_overlay.js`) for DOM, RPC, Elasticsearch, Plotly, caching, and event wiring.
-- `tests/` run with `node --test`.
-- No framework or build step. Plotly and GrapheneRPC remain the only external pieces (CDN and vendored, respectively).
+- Wire the left sidebar search to add sources: asset lookup, pool discovery, duplicate handling, and the pool `base:quote` display rule.
+- Wire the range presets and Plot button to refetch the selected range.
+- Resolve producer account IDs to names through the RPC pool.
+- Decide whether feed liveness should follow `feed_lifetime_sec`.
+- Split `data.js` into a pure core and an impure app module if it grows. Today it mixes query building with fetching, which is acceptable while one file still fits in context.
