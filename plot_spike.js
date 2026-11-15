@@ -519,6 +519,8 @@
 
     function setRange(range) {
         state.range = range;
+        state.dirty = true;
+        document.getElementById("plotBtn").classList.add("dirty");
     }
 
     function addSource(descriptor) {
