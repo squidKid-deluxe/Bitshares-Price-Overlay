@@ -2,36 +2,57 @@
 
 ## Status
 
-Static mockup. `index.html` and `main.css` define layout and visual feel only. There is no JavaScript, no Plotly, no RPC, and no Elasticsearch wiring yet. Do not add functionality without an approved design first.
+Static layout plus a throwaway plotting spike. `index.html` and `main.css` define layout and visual feel. `plot_spike.js` generates synthetic OHLC data and renders it with Plotly so the candle overlay can be reviewed. Nothing is wired to Elasticsearch or the RPC pool. Do not treat the spike as production code.
 
 ## Run
 
-Open `index.html` directly in a browser. No build step, bundler, or dev server.
+Open `index.html` directly in a browser. The plot spike loads Plotly from `cdn.plot.ly`, so it needs network access. No build step, bundler, or dev server.
 
 ## Project structure
 
-- `index.html` - Entry point: sidebar + chart area markup.
-- `main.css` - Dark theme, CSS variables, sidebar, chips, range control, and chart-area styles.
+- `index.html` - Entry point: left sidebar, chart area, right sources sidebar.
+- `main.css` - Dark theme, CSS variables, sidebars, search fields, source rows, range control, and chart-area styles.
+- `plot_spike.js` - Throwaway synthetic-data renderer for the candle-overlay spike.
 - `README.md` - Intent and intended features.
 - `AGENTS.md` - This file.
 
 ## Layout conventions
 
-- The sidebar is a fixed left column. The plot fills the rest of the window.
-- Range controls sit at the top of the sidebar, independent of the source sections: presets (24H, 7D, 30D, 90D, 1Y), a Custom From/To popover, and the Plot button.
-- Below the range controls are three vertically separated source sections: **Books**, **Feeds**, **Pools**.
-- Each source section has, in order: a section header, a contained chip list, a search field, a results popover, and a hint line.
+- Three columns: a fixed left sidebar for range + source search, a flexible center plot, and a fixed right sidebar listing the chosen sources.
+- The center column is the source count, the style switch, the Refresh button, and the plot. Nothing else sits above the plot; the plot fills the rest of the middle column.
+- Range controls sit at the top of the left sidebar, independent of the source sections: presets (24H, 7D, 30D, 90D, 1Y), a Custom From/To popover, and the Plot button.
+- Below the range controls are three vertically separated source sections: **Books**, **Feeds**, **Pools**. Each has a section header, a search field, a results popover, and a hint line.
 - Section headers ("Books", "Feeds", "Pools") are high contrast so they are easy to scan. Do not rely on low-contrast muted styling for headers.
+- The right sidebar (`#sourcesBar`) lists every chosen source as one row in a fixed-width vertical list. Rows do not wrap; long keys truncate with an ellipsis.
 
-## Chips
+## Source rows
 
-- A chip lives in its own `.chip-list` container, separate from the search field. Do not merge chips and the search input into one box.
-- A chip shows only the source key (pair or asset) and a remove button. Do not put a per-chip type badge (B/F/P) on it; the section header already conveys the source type.
-- Chips wrap within their section and stay grouped by source type.
+Each row in the right sidebar shows, in order: a source-type icon, the source key, and three action buttons.
 
-## Pool chip display rule
+- The icon shape identifies the type (book, feed, pool). Its color is the source's trace color (hues grouped by type). It carries no text label.
+- Actions: invert (swap base and quote), mute/hide (keep the source but drop it from the plot), and remove.
+- Inverted and muted are independent states. An inverted row highlights its key and its invert button; a muted row dims and strikes through its key.
+- The left sidebar's search fields add sources; the right sidebar manages sources already added. Do not put remove/invert/mute controls into the left sidebar.
 
-Pool chips always render in `base:quote` form (asset A : asset B), even when the user entered a pool ID. For example, entering `1.19.58` must display as `BTS:HONEST`, not `1.19.58`.
+## Plot spike
+
+The spike in `plot_spike.js` renders five synthetic sources so the candle overlay can be judged. It is throwaway code, not a data layer.
+
+Overlay rules learned from the spike:
+
+- One candlestick trace per source, all sharing one x axis and one y axis.
+- All sources must be bucketed onto the same timestamps before plotting. If traces carry different x values, their candles sit at different x positions and read as interleaved columns instead of an overlay.
+- Rebase every source to 100 at the start of the range (`100 * value / firstOpen`). Sources can be quoted in different units (HONEST/BTS, HONEST/BTC), so raw prices cannot share a y axis. Native prices are only valid when every source shares the same quote asset.
+- Apply inversion before rebasing.
+- Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
+- Turn off the Plotly legend and the x-axis rangeslider. The right sidebar is the legend; the rangeslider steals plot height.
+- Candles get unreadable past roughly three or four overlaid sources. The Style switch offers close-price lines as the fallback.
+- Plotly candlesticks are SVG. Cap the bucket count per source (roughly a few hundred candles) or switch to lines; thousands of candles per source will stall the page.
+- Invert, mute, remove, and Refresh are wired in the spike. The Plot button and range presets are not.
+
+## Pool source display rule
+
+Pool rows always render in `base:quote` form (asset A : asset B), even when the user entered a pool ID. For example, entering `1.19.58` must display as `BTS:HONEST`, not `1.19.58`.
 
 If two chosen pools would render the same `base:quote` (for example, two separate pools for the same pair, one entered as an ID and one by pair), disambiguate by appending the pool ID in parentheses:
 
@@ -53,7 +74,7 @@ This rule is documented only. It is not implemented in the static mockup.
 
 When functionality is added, follow the `feed-graph-js` organization:
 
-- A pure core module (`price_overlay_core.js`, UMD-wrapped) for parsing, bucket selection, range math, trace specs, and chip display formatting. Shareable by the browser and Node tests.
+- A pure core module (`price_overlay_core.js`, UMD-wrapped) for parsing, bucket selection, range math, trace specs, and source-row display formatting. Shareable by the browser and Node tests.
 - An impure app module (`price_overlay.js`) for DOM, RPC, Elasticsearch, Plotly, caching, and event wiring.
 - `tests/` run with `node --test`.
 - No framework or build step. Plotly and GrapheneRPC remain the only external pieces (CDN and vendored, respectively).

@@ -5,10 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BitShares Price Overlay</title>
     <link rel="icon" type="image/png" href="favicon.png">
+    <script src="https://cdn.plot.ly/plotly-3.5.0.min.js"></script>
     <link rel="stylesheet" href="main.css">
+    <script src="plot_spike.js" defer></script>
 </head>
 <body>
     <div id="app">
+        <!-- Left sidebar: range + source search -->
         <aside id="sidebar">
             <div class="brand">
                 <div class="brand-mark">PO</div>
@@ -45,16 +48,6 @@
             <!-- Books -->
             <div class="source-section">
                 <label class="section-label">Books</label>
-                <div id="booksChips" class="chip-list">
-                    <span class="chip">
-                        <span class="chip-label">BTS:HONEST</span>
-                        <button type="button" class="chip-remove" title="Remove BTS:HONEST">×</button>
-                    </span>
-                    <span class="chip">
-                        <span class="chip-label">HONEST.USD:BTS</span>
-                        <button type="button" class="chip-remove" title="Remove HONEST.USD:BTS">×</button>
-                    </span>
-                </div>
                 <div class="search-field">
                     <input id="booksSearch" type="search" placeholder="e.g., BTS:HONEST" autocomplete="off" aria-label="Search order books">
                 </div>
@@ -65,16 +58,6 @@
             <!-- Feeds -->
             <div class="source-section">
                 <label class="section-label">Feeds</label>
-                <div id="feedsChips" class="chip-list">
-                    <span class="chip">
-                        <span class="chip-label">HONEST.BTC</span>
-                        <button type="button" class="chip-remove" title="Remove HONEST.BTC">×</button>
-                    </span>
-                    <span class="chip">
-                        <span class="chip-label">HONEST.USD</span>
-                        <button type="button" class="chip-remove" title="Remove HONEST.USD">×</button>
-                    </span>
-                </div>
                 <div class="search-field">
                     <input id="feedsSearch" type="search" placeholder="e.g., HONEST.BTC" autocomplete="off" aria-label="Search price feeds">
                 </div>
@@ -85,16 +68,6 @@
             <!-- Pools -->
             <div class="source-section">
                 <label class="section-label">Pools</label>
-                <div id="poolsChips" class="chip-list">
-                    <span class="chip">
-                        <span class="chip-label">BTS:HONEST</span>
-                        <button type="button" class="chip-remove" title="Remove BTS:HONEST">×</button>
-                    </span>
-                    <span class="chip">
-                        <span class="chip-label">HONEST.USD:BTS</span>
-                        <button type="button" class="chip-remove" title="Remove HONEST.USD:BTS">×</button>
-                    </span>
-                </div>
                 <div class="search-field">
                     <input id="poolsSearch" type="search" placeholder="e.g., 1.19.58 or BTS:HONEST" autocomplete="off" aria-label="Search liquidity pools">
                 </div>
@@ -103,31 +76,123 @@
             </div>
         </aside>
 
+        <!-- Center: the plot -->
         <main id="chartArea">
             <div id="errorBanner" class="error-banner" role="alert" hidden></div>
 
             <div class="chart-head">
-                <div class="chart-title-block">
-                    <h1 id="chartTitle">No sources</h1>
-                    <div id="chartSubtitle" class="chart-subtitle">Add books, feeds, or pools to overlay</div>
-                </div>
-                <div class="chart-meta">
-                    <span id="progressText" class="progress-text"></span>
-                    <span id="statusLine" class="status-line"></span>
+                <h1 id="chartTitle">5 sources</h1>
+                <div class="chart-actions">
+                    <div class="plot-modes" role="group" aria-label="Plot style">
+                        <span class="mode-label">Style</span>
+                        <button type="button" data-style="candles" class="active">Candles</button>
+                        <button type="button" data-style="lines">Lines</button>
+                    </div>
                     <button id="refreshBtn" type="button" class="ghost">Refresh</button>
                 </div>
             </div>
 
-            <div id="legend" class="legend" role="group" aria-label="Chart legend"></div>
+            <div id="emptyState" class="empty-state" hidden>Add a price source from books, feeds, or pools to begin</div>
 
-            <div id="emptyState" class="empty-state">Add a price source from books, feeds, or pools to begin</div>
-
-            <div id="plotArea" style="flex: 1; width: 100%; min-height: 420px;"></div>
+            <div id="plotArea"></div>
 
             <div id="loading" class="loading" aria-hidden="true">
                 <div id="progressLine"></div>
             </div>
         </main>
+
+        <!-- Right sidebar: chosen sources -->
+        <aside id="sourcesBar">
+            <div class="sources-head">
+                <span class="sources-title">Sources</span>
+                <span class="sources-count">5</span>
+            </div>
+
+            <div class="source-list">
+                <!-- Books -->
+                <div class="source-row" data-type="books">
+                    <span class="source-icon" title="Order book">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    </span>
+                    <span class="source-key">BTS:HONEST</span>
+                    <span class="source-actions">
+                        <button class="icon-btn invert" type="button" title="Invert price" aria-label="Invert price">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4"/><path d="M4 7l3-3 3 3"/><path d="M17 4v16"/><path d="M14 17l3 3 3-3"/></svg>
+                        </button>
+                        <button class="icon-btn mute" type="button" title="Hide trace" aria-label="Hide trace">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                        <button class="icon-btn remove" type="button" title="Remove source" aria-label="Remove source">&times;</button>
+                    </span>
+                </div>
+
+                <div class="source-row inverted" data-type="books">
+                    <span class="source-icon" title="Order book">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    </span>
+                    <span class="source-key">HONEST.USD:BTS</span>
+                    <span class="source-actions">
+                        <button class="icon-btn invert active" type="button" title="Inverted price (click to restore)" aria-label="Inverted price" aria-pressed="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4"/><path d="M4 7l3-3 3 3"/><path d="M17 4v16"/><path d="M14 17l3 3 3-3"/></svg>
+                        </button>
+                        <button class="icon-btn mute" type="button" title="Hide trace" aria-label="Hide trace">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                        <button class="icon-btn remove" type="button" title="Remove source" aria-label="Remove source">&times;</button>
+                    </span>
+                </div>
+
+                <!-- Feeds -->
+                <div class="source-row" data-type="feeds">
+                    <span class="source-icon" title="Price feed">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    </span>
+                    <span class="source-key">HONEST.BTC</span>
+                    <span class="source-actions">
+                        <button class="icon-btn invert" type="button" title="Invert price" aria-label="Invert price">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4"/><path d="M4 7l3-3 3 3"/><path d="M17 4v16"/><path d="M14 17l3 3 3-3"/></svg>
+                        </button>
+                        <button class="icon-btn mute" type="button" title="Hide trace" aria-label="Hide trace">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                        <button class="icon-btn remove" type="button" title="Remove source" aria-label="Remove source">&times;</button>
+                    </span>
+                </div>
+
+                <div class="source-row muted" data-type="feeds">
+                    <span class="source-icon" title="Price feed">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    </span>
+                    <span class="source-key">HONEST.USD</span>
+                    <span class="source-actions">
+                        <button class="icon-btn invert" type="button" title="Invert price" aria-label="Invert price">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4"/><path d="M4 7l3-3 3 3"/><path d="M17 4v16"/><path d="M14 17l3 3 3-3"/></svg>
+                        </button>
+                        <button class="icon-btn mute active" type="button" title="Show trace" aria-label="Show trace" aria-pressed="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        </button>
+                        <button class="icon-btn remove" type="button" title="Remove source" aria-label="Remove source">&times;</button>
+                    </span>
+                </div>
+
+                <!-- Pools -->
+                <div class="source-row" data-type="pools">
+                    <span class="source-icon" title="Liquidity pool">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                    </span>
+                    <span class="source-key">BTS:HONEST</span>
+                    <span class="source-actions">
+                        <button class="icon-btn invert" type="button" title="Invert price" aria-label="Invert price">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4"/><path d="M4 7l3-3 3 3"/><path d="M17 4v16"/><path d="M14 17l3 3 3-3"/></svg>
+                        </button>
+                        <button class="icon-btn mute" type="button" title="Hide trace" aria-label="Hide trace">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                        <button class="icon-btn remove" type="button" title="Remove source" aria-label="Remove source">&times;</button>
+                    </span>
+                </div>
+            </div>
+        </aside>
     </div>
 </body>
 </html>
