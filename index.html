@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BitShares Price Overlay</title>
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="stylesheet" href="main.css">
+</head>
+<body>
+    <div id="app">
+        <aside id="sidebar">
+            <div class="brand">
+                <div class="brand-mark">PO</div>
+                <div class="brand-name">Price Overlay</div>
+            </div>
+
+            <!-- Range controls — independent of source sections -->
+            <div class="range-section">
+                <label class="range-label">Range</label>
+                <div id="rangePresets" class="segmented" role="group" aria-label="Date range">
+                    <button type="button" data-preset="24H">24H</button>
+                    <button type="button" data-preset="7D" class="active">7D</button>
+                    <button type="button" data-preset="30D">30D</button>
+                    <button type="button" data-preset="90D">90D</button>
+                    <button type="button" data-preset="1Y">1Y</button>
+                </div>
+                <div class="custom-wrap">
+                    <button id="customRangeBtn" type="button" class="ghost" aria-expanded="false" aria-controls="customRangePopover">Custom</button>
+                    <div id="customRangePopover" class="popover custom-popover" hidden>
+                        <label for="rangeFrom">From</label>
+                        <input id="rangeFrom" type="datetime-local">
+                        <label for="rangeTo">To</label>
+                        <input id="rangeTo" type="datetime-local">
+                        <div id="rangeError" class="range-error" role="alert"></div>
+                        <div class="popover-actions">
+                            <button id="cancelRange" type="button" class="ghost">Cancel</button>
+                            <button id="applyRange" type="button" class="primary small">Apply</button>
+                        </div>
+                    </div>
+                </div>
+                <button id="plotBtn" type="button" class="primary">Plot</button>
+            </div>
+
+            <!-- Books -->
+            <div class="source-section">
+                <label class="section-label">Books</label>
+                <div id="booksChips" class="chip-list">
+                    <span class="chip">
+                        <span class="chip-label">BTS:HONEST</span>
+                        <button type="button" class="chip-remove" title="Remove BTS:HONEST">×</button>
+                    </span>
+                    <span class="chip">
+                        <span class="chip-label">HONEST.USD:BTS</span>
+                        <button type="button" class="chip-remove" title="Remove HONEST.USD:BTS">×</button>
+                    </span>
+                </div>
+                <div class="search-field">
+                    <input id="booksSearch" type="search" placeholder="e.g., BTS:HONEST" autocomplete="off" aria-label="Search order books">
+                </div>
+                <div id="booksResults" class="popover search-results" hidden></div>
+                <p class="hint">Limit-order book history by token pair.</p>
+            </div>
+
+            <!-- Feeds -->
+            <div class="source-section">
+                <label class="section-label">Feeds</label>
+                <div id="feedsChips" class="chip-list">
+                    <span class="chip">
+                        <span class="chip-label">HONEST.BTC</span>
+                        <button type="button" class="chip-remove" title="Remove HONEST.BTC">×</button>
+                    </span>
+                    <span class="chip">
+                        <span class="chip-label">HONEST.USD</span>
+                        <button type="button" class="chip-remove" title="Remove HONEST.USD">×</button>
+                    </span>
+                </div>
+                <div class="search-field">
+                    <input id="feedsSearch" type="search" placeholder="e.g., HONEST.BTC" autocomplete="off" aria-label="Search price feeds">
+                </div>
+                <div id="feedsResults" class="popover search-results" hidden></div>
+                <p class="hint">Price feed history by asset.</p>
+            </div>
+
+            <!-- Pools -->
+            <div class="source-section">
+                <label class="section-label">Pools</label>
+                <div id="poolsChips" class="chip-list">
+                    <span class="chip">
+                        <span class="chip-label">BTS:HONEST</span>
+                        <button type="button" class="chip-remove" title="Remove BTS:HONEST">×</button>
+                    </span>
+                    <span class="chip">
+                        <span class="chip-label">HONEST.USD:BTS</span>
+                        <button type="button" class="chip-remove" title="Remove HONEST.USD:BTS">×</button>
+                    </span>
+                </div>
+                <div class="search-field">
+                    <input id="poolsSearch" type="search" placeholder="e.g., 1.19.58 or BTS:HONEST" autocomplete="off" aria-label="Search liquidity pools">
+                </div>
+                <div id="poolsResults" class="popover search-results" hidden></div>
+                <p class="hint">AMM liquidity pool swap history by pool ID or pair.</p>
+            </div>
+        </aside>
+
+        <main id="chartArea">
+            <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+
+            <div class="chart-head">
+                <div class="chart-title-block">
+                    <h1 id="chartTitle">No sources</h1>
+                    <div id="chartSubtitle" class="chart-subtitle">Add books, feeds, or pools to overlay</div>
+                </div>
+                <div class="chart-meta">
+                    <span id="progressText" class="progress-text"></span>
+                    <span id="statusLine" class="status-line"></span>
+                    <button id="refreshBtn" type="button" class="ghost">Refresh</button>
+                </div>
+            </div>
+
+            <div id="legend" class="legend" role="group" aria-label="Chart legend"></div>
+
+            <div id="emptyState" class="empty-state">Add a price source from books, feeds, or pools to begin</div>
+
+            <div id="plotArea" style="flex: 1; width: 100%; min-height: 420px;"></div>
+
+            <div id="loading" class="loading" aria-hidden="true">
+                <div id="progressLine"></div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
