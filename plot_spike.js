@@ -34,6 +34,19 @@
     let loadToken = 0;
     let loadController = null;
 
+    // Lazy singleton RPC pool for resolving producer account names.
+    let rpcPool = null;
+    function getRpc() {
+        if (!rpcPool) {
+            rpcPool = new window.GrapheneRPCPool({ nodes: [
+                "wss://api.bitshares.dev/wss",
+                "wss://newyork.bitshares.im/wss",
+                "wss://api.bts.mobi/wss",
+            ] });
+        }
+        return rpcPool;
+    }
+
     function rgba(hex, alpha) {
         const value = parseInt(hex.slice(1), 16);
         const r = (value >> 16) & 255;
@@ -714,6 +727,31 @@
                 : `${failures.length} sources failed (${failures.map((item) => item.key).join(", ")}): ${failures[0].message}`;
             errorBanner.textContent = `Could not load data: ${detail}`;
             errorBanner.hidden = false;
+        }
+
+        // Resolve producer account IDs to names via RPC, keeping account IDs
+        // as fallback if RPC is unavailable.
+        try {
+            const rpc = getRpc();
+            const feedSources = state.sources.filter((s) => s.kind === "feed");
+            const accountIds = [...new Set(feedSources.flatMap((s) =>
+                (s.producers || []).map((producer) => producer.name)
+            ))];
+            if (accountIds.length) {
+                const objects = await rpc.getObjects(accountIds);
+                const byId = {};
+                for (const [id, obj] of Object.entries(objects || {})) {
+                    if (obj && obj.name) byId[id] = obj.name;
+                }
+                for (const source of feedSources) {
+                    for (const producer of source.producers || []) {
+                        if (byId[producer.name]) producer.name = byId[producer.name];
+                    }
+                    if (source.row.isConnected) buildProducerList(source);
+                }
+            }
+        } catch (error) {
+            // RPC failure: leave account IDs as producer names.
         }
 
         try {
