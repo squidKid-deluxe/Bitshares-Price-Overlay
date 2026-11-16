@@ -35,7 +35,14 @@ const AssetIndex = (function () {
             bool: {
                 should: [
                     { match: { operation_type: "10" } },
-                    { match: { operation_type: "11" } },
+                    {
+                        bool: {
+                            must: [
+                                { match: { operation_type: "11" } },
+                                { exists: { field: "operation_history.op_object.extensions.new_precision" } },
+                            ],
+                        },
+                    },
                     { match: { operation_type: "59" } },
                     { match: { operation_type: "60" } },
                 ],
@@ -328,10 +335,57 @@ const AssetIndex = (function () {
         };
     }
 
-    return { buildIndexQuery, emptyState, applyDocs, docTime, create };
+    let rpc = null;
+
+    function defaultDeps() {
+        return {
+            fetchES: (body) => window.OverlayData.fetchES(body),
+            getObjects: (ids) => {
+                rpc = rpc || new window.GrapheneRPCPool({
+                    nodes: [
+                        "wss://api.bitshares.dev/wss",
+                        "wss://node.xbts.io/wss",
+                        "wss://btsws.roelandp.nl/wss",
+                    ],
+                });
+                return rpc.getObjects(ids);
+            },
+            storage: window.localStorage,
+            now: () => Date.now(),
+        };
+    }
+
+    let instance = null;
+
+    function get() {
+        if (!instance) instance = create(defaultDeps());
+        return instance;
+    }
+
+    const assetIndex = {
+        buildIndexQuery,
+        emptyState,
+        applyDocs,
+        docTime,
+        create,
+        start: () => get().start(),
+        ready: () => get().ready(),
+        status: () => get().status(),
+        precisionsFor: () => get().precisionsFor(),
+    };
+    Object.defineProperties(assetIndex, {
+        assets: { get: () => get().assets },
+        pools: { get: () => get().pools },
+        bySymbol: { get: () => get().bySymbol },
+    });
+
+    return assetIndex;
 })();
 
-if (typeof window !== "undefined") window.AssetIndex = AssetIndex;
+if (typeof window !== "undefined") {
+    window.AssetIndex = AssetIndex;
+    document.addEventListener("DOMContentLoaded", () => AssetIndex.start());
+}
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         buildIndexQuery: AssetIndex.buildIndexQuery,

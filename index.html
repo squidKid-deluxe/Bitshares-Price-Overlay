@@ -8,8 +8,9 @@
     <script src="https://cdn.plot.ly/plotly-3.5.0.min.js"></script>
     <link rel="stylesheet" href="main.css">
     <script src="data.js" defer></script>
-    <script src="search.js" defer></script>
     <script src="graphene-rpc.js" defer></script>
+    <script src="asset-index.js" defer></script>
+    <script src="search.js" defer></script>
     <script src="plot_spike.js" defer></script>
 </head>
 <body>
@@ -206,7 +207,9 @@
         }
         setLoading(true);
         try {
-            const all = await window.Search.searchAll(term);
+            const ready = await window.AssetIndex.ready();
+            if (!ready.ok) throw new Error(ready.error ? ready.error.message : "index unavailable");
+            const all = window.Search.searchAll(term);
             renderResults(all);
         } catch (e) {
             const banner = document.getElementById("errorBanner");
