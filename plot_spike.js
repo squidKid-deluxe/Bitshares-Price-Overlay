@@ -833,15 +833,17 @@
         const failures = [];
 
         try {
-            const precisions = await OverlayData.fetchPrecisions(sourceSymbols(), {
-                bypassCache,
-                signal: controller.signal,
-            });
+            const indexReady = window.AssetIndex && window.AssetIndex.status().state === "ready";
+            state.precisions = indexReady
+                ? window.AssetIndex.precisionsFor()
+                : await OverlayData.fetchPrecisions(sourceSymbols(), {
+                    bypassCache,
+                    signal: controller.signal,
+                });
             if (token !== loadToken) {
                 clearTimeout(timeout);
                 return;
             }
-            state.precisions = precisions;
         } catch (error) {
             clearTimeout(timeout);
             if (token !== loadToken) return;
