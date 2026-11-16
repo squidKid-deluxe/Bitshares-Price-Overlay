@@ -430,13 +430,19 @@
             const colors = [];
             for (const item of lines) {
                 const isHovered = item === source;
+                const detailMode = item.kind === "feed" && item.detailMode;
                 for (let i = 0; i < item._indices.length; i++) {
                     indices.push(item._indices[i]);
-                    widths.push(isHovered ? 3.5 : 1.4);
+                    widths.push(isHovered ? 3.5 : detailMode ? 1.5 : 1.4);
+                    if (detailMode) continue;
                     colors.push(isHovered ? rgba(item.color, 1) : rgba(item.color, 0.2));
                 }
             }
-            Plotly.restyle(plotArea, { "line.width": widths, "line.color": colors }, indices);
+            if (colors.length === indices.length) {
+                Plotly.restyle(plotArea, { "line.width": widths, "line.color": colors }, indices);
+            } else {
+                Plotly.restyle(plotArea, { "line.width": widths }, indices);
+            }
         }
 
         const candles = state.sources.filter((item) => item._indices
@@ -482,13 +488,19 @@
             const widths = [];
             const colors = [];
             for (const item of lines) {
+                const detailMode = item.kind === "feed" && item.detailMode;
                 for (let i = 0; i < item._indices.length; i++) {
                     indices.push(item._indices[i]);
-                    widths.push(2);
+                    widths.push(detailMode ? 1.5 : 2);
+                    if (detailMode) continue;
                     colors.push(item.color);
                 }
             }
-            Plotly.restyle(plotArea, { "line.width": widths, "line.color": colors }, indices);
+            if (colors.length === indices.length) {
+                Plotly.restyle(plotArea, { "line.width": widths, "line.color": colors }, indices);
+            } else {
+                Plotly.restyle(plotArea, { "line.width": widths }, indices);
+            }
         }
 
         const candles = state.sources.filter((item) => item._indices
