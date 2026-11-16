@@ -682,8 +682,8 @@
         document.getElementById("plotBtn").classList.add("dirty");
     }
 
-    function addSource(descriptor) {
-        const { kind, key, dataType, assetA, assetB, poolId, assetId } = descriptor;
+    function addSource(descriptor, silent) {
+        const { kind, key, dataType, assetA, assetB, poolId, assetId, muted: mutedInitially, inverted: invertedInitially } = descriptor;
         const type = kind === "books" ? "books" : kind === "feeds" ? "feeds" : "pools";
         const color = (() => {
             const pool = COLORS[type];
@@ -786,8 +786,8 @@
             assetB,
             assetId,
             poolId,
-            inverted: false,
-            muted: false,
+            inverted: invertedInitially,
+            muted: mutedInitially || false,
             detailMode: false,
             color,
             data: null,
@@ -795,10 +795,21 @@
         };
 
         state.sources.push(source);
-        state.dirty = true;
-        document.getElementById("plotBtn").classList.add("dirty");
+        if (!silent) {
+            state.dirty = true;
+            document.getElementById("plotBtn").classList.add("dirty");
+        }
 
         bindRow(source, row);
+
+        if (mutedInitially) {
+            row.classList.add("muted");
+            const muteBtn = row.querySelector(".icon-btn.mute");
+            muteBtn.classList.add("active");
+            muteBtn.setAttribute("aria-pressed", "true");
+            muteBtn.innerHTML = EYE_OFF;
+            muteBtn.title = "Show trace";
+        }
     }
 
     async function load(bypassCache) {
@@ -921,8 +932,14 @@
         }
     }
 
-    state.sources = readSources();
-    state.sources.forEach((source) => bindRow(source, source.row));
+    const defaultSources = [
+        { kind: "books", key: "BTS:XBTSX.BTC", dataType: "fills", assetA: "1.3.0", assetB: "1.3.4157" },
+        { kind: "feeds", key: "HONEST.BTC", dataType: "feed", assetId: "1.3.5650", inverted: true },
+        { kind: "pools", key: "BTS:HONEST.BTC", dataType: "pool", poolId: "1.19.66", assetA: "1.3.0", assetB: "1.3.5650" },
+        { kind: "pools", key: "BTS:XBTSX.BTC", dataType: "pool", poolId: "1.19.58", assetA: "1.3.0", assetB: "1.3.4157", muted: true },
+    ];
+
+    defaultSources.forEach((descriptor) => addSource(descriptor, true));
 
     document.querySelectorAll(".plot-modes [data-style]").forEach((button) => {
         button.addEventListener("click", () => {
