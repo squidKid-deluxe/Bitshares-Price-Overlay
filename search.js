@@ -2,8 +2,9 @@
  * Left-sidebar search: synchronous lookups against the local asset and pool
  * index built by asset-index.js. Feeds and pools match every whitespace
  * separated query part against the words of the indexed string, where words
- * are split on ":" and ".". Books stay exact-pair until their matching rules
- * are settled.
+ * are split on ":" and ".". Feeds only list market-pegged assets, the ones
+ * that can have settlement price feeds. Books stay exact-pair until their
+ * matching rules are settled.
  */
 if (typeof window === "undefined") {
     global.AssetIndex = global.AssetIndex || require("./asset-index.js");
@@ -124,6 +125,7 @@ function searchForFeed(term) {
     if (!parts.length) return [];
     const entries = [];
     for (const [id, asset] of index().assets) {
+        if (!asset.isMpa) continue;
         const entry = {
             text: asset.symbol,
             words: wordsOf(asset.symbol),

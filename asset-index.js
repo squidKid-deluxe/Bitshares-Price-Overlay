@@ -9,8 +9,8 @@
 const AssetIndex = (function () {
     "use strict";
 
-    const CACHE_KEY = "bts-overlay-index-v1";
-    const VERSION = 1;
+    const CACHE_KEY = "bts-overlay-index-v2";
+    const VERSION = 2;
     const BUILD_SIZE = 10000;
     const REFRESH_SIZE = 2000;
     const REWIND_MS = 24 * 3600 * 1000;
@@ -19,6 +19,7 @@ const AssetIndex = (function () {
         "block_data.block_time",
         "operation_history.op_object.symbol",
         "operation_history.op_object.precision",
+        "operation_history.op_object.bitasset_opts",
         "operation_history.op_object.asset_a",
         "operation_history.op_object.asset_b",
         "operation_history.op_object.pool",
@@ -104,7 +105,11 @@ const AssetIndex = (function () {
             const result = oh && oh.operation_result_object;
             const op = oh && oh.op_object;
             if (!result || !result.data_string || !op || !op.symbol) continue;
-            state.assets.set(result.data_string, { symbol: op.symbol, precision: op.precision });
+            state.assets.set(result.data_string, {
+                symbol: op.symbol,
+                precision: op.precision,
+                isMpa: Boolean(op.bitasset_opts),
+            });
             state.bySymbol.set(String(op.symbol).toLowerCase(), result.data_string);
         }
 
@@ -183,7 +188,7 @@ const AssetIndex = (function () {
             maps.bySymbol.clear();
             for (const [id, tuple] of Object.entries(parsed.assets)) {
                 if (!Array.isArray(tuple)) continue;
-                maps.assets.set(id, { symbol: tuple[0], precision: tuple[1] });
+                maps.assets.set(id, { symbol: tuple[0], precision: tuple[1], isMpa: Boolean(tuple[2]) });
                 if (tuple[0]) maps.bySymbol.set(String(tuple[0]).toLowerCase(), id);
             }
             for (const [id, tuple] of Object.entries(parsed.pools)) {
@@ -197,7 +202,7 @@ const AssetIndex = (function () {
 
         function save() {
             const assets = {};
-            for (const [id, asset] of maps.assets) assets[id] = [asset.symbol, asset.precision];
+            for (const [id, asset] of maps.assets) assets[id] = [asset.symbol, asset.precision, asset.isMpa ? 1 : 0];
             const pools = {};
             for (const [id, pool] of maps.pools) pools[id] = [pool.a, pool.b];
             savedAt = deps.now();
@@ -205,7 +210,7 @@ const AssetIndex = (function () {
         }
 
         function seedBts() {
-            maps.assets.set("1.3.0", { symbol: "BTS", precision: 5 });
+            maps.assets.set("1.3.0", { symbol: "BTS", precision: 5, isMpa: false });
             maps.bySymbol.set("bts", "1.3.0");
         }
 
@@ -233,7 +238,11 @@ const AssetIndex = (function () {
                 const objects = await deps.getObjects(missing);
                 for (const [id, value] of Object.entries(objects || {})) {
                     if (!value || !value.symbol) continue;
-                    maps.assets.set(id, { symbol: value.symbol, precision: value.precision });
+                    maps.assets.set(id, {
+                        symbol: value.symbol,
+                        precision: value.precision,
+                        isMpa: Boolean(value.bitasset_data_id),
+                    });
                     maps.bySymbol.set(String(value.symbol).toLowerCase(), id);
                 }
                 gapFill = "done";
