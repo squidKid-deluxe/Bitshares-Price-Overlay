@@ -130,10 +130,214 @@ const AssetIndex = (function () {
         return { cursor };
     }
 
-    return { buildIndexQuery, emptyState, applyDocs, docTime };
+    function create(deps) {
+        const maps = emptyState();
+        let state = "idle";
+        let cursor = null;
+        let savedAt = null;
+        let gapFill = "pending";
+        let error = null;
+        let started = null;
+
+        function readRaw() {
+            try {
+                return deps.storage.getItem(CACHE_KEY);
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function writeRaw(value) {
+            try {
+                deps.storage.setItem(CACHE_KEY, value);
+            } catch (e) {
+                /* private mode or quota: keep the index in memory */
+            }
+        }
+
+        function readCache() {
+            const raw = readRaw();
+            if (!raw) return null;
+            try {
+                const parsed = JSON.parse(raw);
+                if (!parsed || parsed.v !== VERSION) return null;
+                if (typeof parsed.cursor !== "number") return null;
+                if (!parsed.assets || typeof parsed.assets !== "object") return null;
+                if (!parsed.pools || typeof parsed.pools !== "object") return null;
+                return parsed;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function restore(parsed) {
+            maps.assets.clear();
+            maps.pools.clear();
+            maps.bySymbol.clear();
+            for (const [id, tuple] of Object.entries(parsed.assets)) {
+                if (!Array.isArray(tuple)) continue;
+                maps.assets.set(id, { symbol: tuple[0], precision: tuple[1] });
+                if (tuple[0]) maps.bySymbol.set(String(tuple[0]).toLowerCase(), id);
+            }
+            for (const [id, tuple] of Object.entries(parsed.pools)) {
+                if (!Array.isArray(tuple)) continue;
+                maps.pools.set(id, { a: tuple[0], b: tuple[1] });
+            }
+            cursor = parsed.cursor;
+            savedAt = typeof parsed.savedAt === "number" ? parsed.savedAt : null;
+            gapFill = parsed.gapFill === "done" ? "done" : "pending";
+        }
+
+        function save() {
+            const assets = {};
+            for (const [id, asset] of maps.assets) assets[id] = [asset.symbol, asset.precision];
+            const pools = {};
+            for (const [id, pool] of maps.pools) pools[id] = [pool.a, pool.b];
+            savedAt = deps.now();
+            writeRaw(JSON.stringify({ v: VERSION, cursor, savedAt, gapFill, assets, pools }));
+        }
+
+        function seedBts() {
+            maps.assets.set("1.3.0", { symbol: "BTS", precision: 5 });
+            maps.bySymbol.set("bts", "1.3.0");
+        }
+
+        async function gapFillStep() {
+            let maxNum = -1;
+            for (const id of maps.assets.keys()) {
+                if (!id.startsWith("1.3.")) continue;
+                const num = Number(id.split(".")[2]);
+                if (Number.isInteger(num) && num > maxNum) maxNum = num;
+            }
+            if (maxNum < 0) {
+                gapFill = "done";
+                return;
+            }
+            const missing = [];
+            for (let i = 0; i <= maxNum; i += 1) {
+                const id = `1.3.${i}`;
+                if (!maps.assets.has(id)) missing.push(id);
+            }
+            if (!missing.length) {
+                gapFill = "done";
+                return;
+            }
+            try {
+                const objects = await deps.getObjects(missing);
+                for (const [id, value] of Object.entries(objects || {})) {
+                    if (!value || !value.symbol) continue;
+                    maps.assets.set(id, { symbol: value.symbol, precision: value.precision });
+                    maps.bySymbol.set(String(value.symbol).toLowerCase(), id);
+                }
+                gapFill = "done";
+            } catch (e) {
+                gapFill = "failed";
+                if (typeof console !== "undefined") {
+                    console.warn("Asset index gap fill failed:", e.message);
+                }
+            }
+        }
+
+        function consumed(response) {
+            const hits = (response && response.hits && response.hits.hits) || [];
+            const total = response && response.hits && response.hits.total
+                ? response.hits.total.value
+                : hits.length;
+            return { hits, total };
+        }
+
+        async function build() {
+            const { hits, total } = consumed(await deps.fetchES(buildIndexQuery({ afterMs: null, size: BUILD_SIZE })));
+            seedBts();
+            const applied = applyDocs(maps, hits);
+            if (applied.cursor !== null) cursor = applied.cursor;
+            seedBts();
+            if (total > hits.length) {
+                console.warn(`Asset index build returned ${hits.length} of ${total} documents`);
+            }
+            await gapFillStep();
+            save();
+            state = "ready";
+        }
+
+        async function refresh(parsed) {
+            restore(parsed);
+            const afterMs = Math.max(0, (cursor || 0) - REWIND_MS);
+            const { hits, total } = consumed(await deps.fetchES(buildIndexQuery({ afterMs, size: REFRESH_SIZE })));
+            const applied = applyDocs(maps, hits);
+            if (hits.length && applied.cursor !== null) {
+                if (total <= hits.length) {
+                    cursor = applied.cursor;
+                } else {
+                    console.warn(`Asset index refresh returned ${hits.length} of ${total} documents; keeping cursor`);
+                }
+            }
+            if (gapFill !== "done") await gapFillStep();
+            save();
+            state = "ready";
+        }
+
+        async function load() {
+            state = "loading";
+            try {
+                const parsed = readCache();
+                if (parsed) await refresh(parsed);
+                else await build();
+                return { ok: true };
+            } catch (e) {
+                error = e;
+                state = "error";
+                if (maps.assets.size) return { ok: true };
+                return { ok: false, error: e };
+            }
+        }
+
+        function start() {
+            if (!started) started = load();
+            return started;
+        }
+
+        function status() {
+            return {
+                state,
+                cursor,
+                savedAt,
+                assets: maps.assets.size,
+                pools: maps.pools.size,
+                gapFill,
+                error,
+            };
+        }
+
+        function precisionsFor() {
+            const precisions = { "1.3.0": 5 };
+            for (const [id, asset] of maps.assets) {
+                if (Number.isInteger(asset.precision)) precisions[id] = asset.precision;
+            }
+            return precisions;
+        }
+
+        return {
+            assets: maps.assets,
+            pools: maps.pools,
+            bySymbol: maps.bySymbol,
+            start,
+            ready: start,
+            status,
+            precisionsFor,
+        };
+    }
+
+    return { buildIndexQuery, emptyState, applyDocs, docTime, create };
 })();
 
 if (typeof window !== "undefined") window.AssetIndex = AssetIndex;
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { buildIndexQuery: AssetIndex.buildIndexQuery, emptyState: AssetIndex.emptyState, applyDocs: AssetIndex.applyDocs, docTime: AssetIndex.docTime };
+    module.exports = {
+        buildIndexQuery: AssetIndex.buildIndexQuery,
+        emptyState: AssetIndex.emptyState,
+        applyDocs: AssetIndex.applyDocs,
+        docTime: AssetIndex.docTime,
+        create: AssetIndex.create,
+    };
 }
