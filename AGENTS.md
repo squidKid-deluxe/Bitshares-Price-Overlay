@@ -27,7 +27,7 @@ Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and dat
 - Three columns: a fixed left sidebar for range + source search, a flexible center plot, and a fixed right sidebar listing the chosen sources.
 - The center column is the source count, the style switch, the Refresh button, and the plot. Nothing else sits above the plot; the plot fills the rest of the middle column.
 - Range controls sit at the top of the left sidebar, independent of the source sections: presets (24H, 7D, 30D, 90D, 1Y), a Custom From/To popover, and the Plot button.
-- Below the range controls are three vertically separated source sections: **Books**, **Feeds**, **Pools**. Each has a section header, a search field, a results popover, and a hint line.
+- Below the range controls are three vertically separated result sections: **Books**, **Feeds**, **Pools**, driven by one shared search bar. Each box has a section header and a scrolling results list. On desktop the boxes share the leftover sidebar height and scroll inside; nothing grows the page past the viewport.
 - Section headers ("Books", "Feeds", "Pools") are high contrast so they are easy to scan. Do not rely on low-contrast muted styling for headers.
 - The right sidebar (`#sourcesBar`) lists every chosen source as one row in a fixed-width vertical list. Rows do not wrap; long keys truncate with an ellipsis.
 
@@ -42,7 +42,7 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Feed rows have an expand control. Expanding reveals one row per fetched price feeder (producer), each with its own mute toggle. The feed is one line built from the median of its unmuted feeders, not one trace per feeder. Muting every feeder removes the feed trace while leaving the source row in place.
 - A feed row carries a small feeder count after the key: `3` when every feeder is active, `2/3` when some are muted, and `0/3` in red when none are active. Keep it plain text, not another badge, so the row does not get crowded.
 - Producer names are currently raw account IDs (`1.2.x`). Resolving them to account names needs the RPC pool, which is not wired.
-- The left sidebar's search fields add sources; the right sidebar manages sources already added. Do not put remove/invert/mute controls into the left sidebar.
+- The left sidebar's search bar adds sources; the right sidebar manages sources already added. Do not put remove/invert/mute controls into the left sidebar.
 
 ## Data layer
 
@@ -100,7 +100,7 @@ Only add the `(id)` suffix when needed to distinguish duplicates; a unique pair 
 
 The left sidebar search implements this: searching Books/Feeds/Pools reads the local index (built on load, 500ms debounced keystroke) synchronously, and clicking a result adds a row via `addSource()` which sets the dirty flag and glows the Plot button. Range presets and Custom From/To set `state.range`; clicking Plot clears dirty and calls `load(true)`.
 
-Books match `A:B` only (colon-delimited pair, both symbols must resolve and differ). Feeds match a single asset symbol or asset id. Pools match a pool ID directly (`1.19.66`), a pair in either orientation (`BTS:HONEST.BTC`), or a single symbol.
+Feeds and pools split the query on whitespace into AND terms, then split each term on `:` and `.` into words. A result matches when every query word is a substring of one of its words. Feeds index the symbol, so `BTS:HONEST` matches `HONEST.BTSDEV`. Pools index `base:quote:1.19.id`, so `xbts usdt` matches `BTS:XBTSX.USDT (48)` and `BTS:HONEST.BTC` matches both `BTS:HONEST.BTC (66)` and `XBTSX.BTC:HONEST.BTC (442)` because word order does not matter. A live asset id (`1.3.5650`) pins that exact asset in feeds and limits pools to those holding it; a live pool id (`1.19.404`) matches that pool directly. Ranking puts whole-word matches first, then word prefixes, then inside-word matches, then the result whose length is closest to the query length, then alphabetical order. Results are never capped. Books still require an exact `A:B` pair where both symbols resolve and differ.
 
 Search errors (ES down, malformed response) are shown via `#errorBanner` with a 5-second auto-dismiss; the search popover is hidden on error. Duplicate keys get ` (id)` appended (pool ID for pools, asset ID for books/feeds).
 

@@ -1,11 +1,15 @@
 /*
  * Left-sidebar search: synchronous lookups against the local asset and pool
- * index built by asset-index.js. No network calls, no symbol→asset-ID cache.
- * Uses window.AssetIndex in the browser and global.AssetIndex in Node.
+ * index built by asset-index.js. Feeds and pools match every whitespace
+ * separated query part against the words of the indexed string, where words
+ * are split on ":" and ".". Books stay exact-pair until their matching rules
+ * are settled.
  */
 if (typeof window === "undefined") {
     global.AssetIndex = global.AssetIndex || require("./asset-index.js");
 }
+
+const POOL_ID = /^1\.19\.\d+$/;
 
 function index() {
     return typeof window !== "undefined" ? window.AssetIndex : global.AssetIndex;
@@ -38,6 +42,67 @@ function resolveSymbolById(id) {
     return { id, symbol: asset.symbol, precision: asset.precision };
 }
 
+function wordsOf(text) {
+    return String(text).toLowerCase().split(/[:.]+/).filter((word) => word !== "");
+}
+
+/*
+ * Whitespace separates AND terms. A term that is a live asset id pins that
+ * exact asset, so "1.3.5650" does not spill into sibling symbols. A live pool
+ * id pins the pool. Every other term splits on ":" and "." into words.
+ */
+function queryParts(term) {
+    const parts = [];
+    for (const raw of term.trim().toLowerCase().split(/\s+/)) {
+        if (!raw) continue;
+        if (index().assets.has(raw)) {
+            parts.push({ assetId: raw });
+        } else if (POOL_ID.test(raw)) {
+            parts.push({ poolId: raw });
+        } else {
+            for (const word of wordsOf(raw)) parts.push({ word });
+        }
+    }
+    return parts;
+}
+
+function matchesParts(parts, entry) {
+    for (const part of parts) {
+        if (part.assetId) {
+            if (!entry.assetIds.includes(part.assetId)) return false;
+        } else if (part.poolId) {
+            if (part.poolId !== entry.poolId) return false;
+        } else if (!entry.words.some((word) => word.includes(part.word))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 0: an exact id or whole word, 1: a part starts a word, 2: inside a word.
+function matchTier(parts, entry) {
+    let tier = 2;
+    for (const part of parts) {
+        if (part.assetId || part.poolId) return 0;
+        for (const word of entry.words) {
+            if (!word.includes(part.word)) continue;
+            if (word === part.word) return 0;
+            if (word.startsWith(part.word)) tier = 1;
+        }
+    }
+    return tier;
+}
+
+function ranked(entries, queryLength) {
+    return entries.sort((left, right) => {
+        if (left.tier !== right.tier) return left.tier - right.tier;
+        const leftGap = Math.abs(queryLength - left.text.length);
+        const rightGap = Math.abs(queryLength - right.text.length);
+        if (leftGap !== rightGap) return leftGap - rightGap;
+        return left.text < right.text ? -1 : left.text > right.text ? 1 : 0;
+    });
+}
+
 function searchForBook(term) {
     const terms = splitTerm(term);
     if (terms.length !== 2) return [];
@@ -55,14 +120,28 @@ function searchForBook(term) {
 }
 
 function searchForFeed(term) {
-    const entry = resolveSymbol(term);
-    if (!entry) return [];
-    return [searchResult(entry.symbol, "feeds", {
-        kind: "feeds",
-        dataType: "feed",
-        assetId: entry.id,
-        key: entry.symbol,
-    })];
+    const parts = queryParts(term);
+    if (!parts.length) return [];
+    const entries = [];
+    for (const [id, asset] of index().assets) {
+        const entry = {
+            text: asset.symbol,
+            words: wordsOf(asset.symbol),
+            assetIds: [id],
+        };
+        if (!matchesParts(parts, entry)) continue;
+        entries.push({
+            text: entry.text,
+            tier: matchTier(parts, entry),
+            result: searchResult(asset.symbol, "feeds", {
+                kind: "feeds",
+                dataType: "feed",
+                assetId: id,
+                key: asset.symbol,
+            }),
+        });
+    }
+    return ranked(entries, term.trim().length).map((entry) => entry.result);
 }
 
 function symbolOf(assetId) {
@@ -70,15 +149,15 @@ function symbolOf(assetId) {
     return asset ? asset.symbol : assetId;
 }
 
-function poolNumber(poolId) {
-    return Number(poolId.split(".")[2]);
+function poolText(poolId, pool) {
+    return `${symbolOf(pool.a)}:${symbolOf(pool.b)}:${poolId}`;
 }
 
 function poolResult(poolId, pool) {
     const a = symbolOf(pool.a);
     const b = symbolOf(pool.b);
     const key = `${a}:${b}`;
-    return searchResult(`${key} (${poolNumber(poolId)})`, "pools", {
+    return searchResult(`${key} (${Number(poolId.split(".")[2])})`, "pools", {
         kind: "pools",
         dataType: "pool",
         poolId,
@@ -89,42 +168,30 @@ function poolResult(poolId, pool) {
 }
 
 function searchForPool(term) {
-    const terms = splitTerm(term);
-    if (terms.length !== 1 && terms.length !== 2) return [];
-
-    const results = [];
-    if (terms.length === 1) {
-        const maybePoolId = terms[0];
-        if (/^1\.19\.\d+$/.test(maybePoolId)) {
-            const pool = index().pools.get(maybePoolId);
-            if (pool) results.push(poolResult(maybePoolId, pool));
-        } else {
-            const entry = resolveSymbol(maybePoolId);
-            if (!entry) return [];
-            for (const [poolId, pool] of index().pools) {
-                if (pool.a === entry.id || pool.b === entry.id) {
-                    results.push(poolResult(poolId, pool));
-                }
-            }
-        }
-    } else {
-        const a = resolveSymbol(terms[0]);
-        const b = resolveSymbol(terms[1]);
-        if (!a || !b) return [];
-        for (const [poolId, pool] of index().pools) {
-            const forward = pool.a === a.id && pool.b === b.id;
-            const reverse = pool.a === b.id && pool.b === a.id;
-            if (forward || reverse) results.push(poolResult(poolId, pool));
-        }
+    const trimmed = term.trim();
+    if (POOL_ID.test(trimmed)) {
+        const pool = index().pools.get(trimmed);
+        return pool ? [poolResult(trimmed, pool)] : [];
     }
-
-    results.sort((left, right) => {
-        const leftKey = left.descriptor.key;
-        const rightKey = right.descriptor.key;
-        if (leftKey !== rightKey) return leftKey < rightKey ? -1 : 1;
-        return poolNumber(left.descriptor.poolId) - poolNumber(right.descriptor.poolId);
-    });
-    return results.slice(0, 50);
+    const parts = queryParts(trimmed);
+    if (!parts.length) return [];
+    const entries = [];
+    for (const [poolId, pool] of index().pools) {
+        const text = poolText(poolId, pool);
+        const entry = {
+            text,
+            words: wordsOf(text),
+            poolId,
+            assetIds: [pool.a, pool.b],
+        };
+        if (!matchesParts(parts, entry)) continue;
+        entries.push({
+            text,
+            tier: matchTier(parts, entry),
+            result: poolResult(poolId, pool),
+        });
+    }
+    return ranked(entries, trimmed.length).map((entry) => entry.result);
 }
 
 function searchAll(term) {
