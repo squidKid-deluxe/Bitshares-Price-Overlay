@@ -4,7 +4,7 @@
 
 Working data overlay. `index.html` and `main.css` define layout and visual feel. `data.js` holds the bucket grid, Elasticsearch query builders, async search runner, cache, and response parsers. `plot_spike.js` builds sources from the right sidebar, fetches their series, and renders one trace per source.
 
-The four rows in the right sidebar are hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are wired: searching Books/Feeds/Pools adds a source row (no refetch), the Plot button glows until clicked, and clicking Plot refetches all sources for the selected range. Refresh is wired and bypasses the cache.
+The four rows in the right sidebar are hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are wired: an asset and pool index builds on page load, searching Books/Feeds/Pools filters that index, and a click adds a source row (no refetch). The Plot button glows until clicked, and clicking Plot refetches all sources for the selected range. Refresh is wired and bypasses the cache.
 
 ## Run
 
@@ -15,7 +15,8 @@ Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and dat
 - `index.html` - Entry point: left sidebar, chart area, right sources sidebar.
 - `main.css` - Dark theme, CSS variables, sidebars, search fields, source rows, range control, and chart-area styles.
 - `data.js` - Data layer: bucket grid, ES query builders, async search with polling and cache, OHLC and feed parsers, `fetchES` plain-search export.
-- `search.js` - Left-sidebar search: per-search ES queries with symbol→asset-ID cache, `resolveSymbol`, `searchForBook`, `searchForFeed`, `searchForPool`.
+- `asset-index.js` - Client-side asset and pool index: one ES query for ops 10/11/59/60, RPC gap fill, localStorage persistence, block-time cursor refresh.
+- `search.js` - Left-sidebar search: synchronous lookups in the local index, `resolveSymbol`, `searchForBook`, `searchForFeed`, `searchForPool`.
 - `plot_spike.js` - App: source descriptors from the DOM, fetch orchestration, trace construction, row controls, `addSource`, `setRange`, dirty flag.
 - `docs/superpowers/plans/` - Implementation plans.
 - `docs/superpowers/specs/` - Design specs.
@@ -57,7 +58,9 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - Per-producer feed histograms stay sparse (`min_doc_count: 1`). Expanding the full grid for up to 50 producers would return up to 100k buckets.
 - A feed publish with a zero or negative base or quote is dropped. A non-positive value would otherwise invert to `Infinity` or disappear on the log axis.
 - Feeds currently skip the chain's `feed_lifetime_sec` and `minimum_feeds` rules. A producer counts if it published inside the bucket. Revisit when RPC metadata is wired.
-- Asset precision comes from `asset_create` operations (op type 10): the precision is at `operation_history.op_object.precision`, queried by symbol, and the created asset ID at `operation_history.operation_result_object.data_string`. The core asset `1.3.0` has no create operation and is hard-coded to precision 5.
+- Asset precision comes from the local index: `asset_create` (op type 10) supplies the symbol and initial precision, and `asset_update` (op type 11) overrides it when `operation_history.op_object.extensions.new_precision` exists. Assets `1.3.100`-`1.3.550` have no create record in Elasticsearch and are filled through RPC. The core asset `1.3.0` has no create operation and is hard-coded to precision 5.
+- The asset index is built from one `_search` over ops 10/11/59/60, filtered so op 11 requires `extensions.new_precision` (other asset updates are irrelevant and would exceed the 10,000 result window). It is persisted under `bts-overlay-index-v1` in localStorage and refreshed on later loads by a block-time cursor with a 24 hour rewind. A truncated refresh (`hits.total > returned`) keeps the old cursor. Search is synchronous and case-insensitive; a failed build with no cache reports `ok: false`, a failed refresh keeps the cached maps. `fetchPrecisions` remains the fallback when the index is not ready.
+- Pool creates (op type 59) resolve their pool id from `operation_result_object.data_object.new_objects`; pool deletes (op type 60) remove it. Deletes apply in a separate pass because hits arrive in shard order, not block order.
 - Raw prices are integer-amount ratios. Convert to unit prices with `10 ** (precisionBase - precisionQuote)`. Books and pools orient the ratio as quote per base, so the factor uses the row's asset A and asset B. Feeds use the feed's base asset and the quote asset reported in the same hit.
 
 ## Plot rules
@@ -95,14 +98,16 @@ base:quote (1.19.58)
 
 Only add the `(id)` suffix when needed to distinguish duplicates; a unique pair stays clean as `base:quote`.
 
-The left sidebar search now implements this: searching Books/Feeds/Pools runs per-search ES queries (500ms debounced keystroke) with a symbol→asset-ID cache, and clicking a result adds a row via `addSource()` which sets the dirty flag and glows the Plot button. Range presets and Custom From/To set `state.range`; clicking Plot clears dirty and calls `load(true)`.
+The left sidebar search implements this: searching Books/Feeds/Pools reads the local index (built on load, 500ms debounced keystroke) synchronously, and clicking a result adds a row via `addSource()` which sets the dirty flag and glows the Plot button. Range presets and Custom From/To set `state.range`; clicking Plot clears dirty and calls `load(true)`.
 
-Books match `A:B` only (colon-delimited pair). Feeds match a single asset symbol. Pools match a pool ID directly (`1.19.66`) or a pair (`BTS:HONEST.BTC`), using op type 63 swap history for pool→pair lookup.
+Books match `A:B` only (colon-delimited pair, both symbols must resolve and differ). Feeds match a single asset symbol or asset id. Pools match a pool ID directly (`1.19.66`), a pair in either orientation (`BTS:HONEST.BTC`), or a single symbol.
 
 Search errors (ES down, malformed response) are shown via `#errorBanner` with a 5-second auto-dismiss; the search popover is hidden on error. Duplicate keys get ` (id)` appended (pool ID for pools, asset ID for books/feeds).
 
 ## Next work
 
+- Add `search_after` paging so the index build survives the 10,000 result window. Today the op 11 exists filter keeps the build at about 6,660 documents.
+- Exclude liquidity-pool share assets from the pool map if the chain ever reports shares as pool sides.
 - Extend the display rule to a pool colliding with a book for the same pair. The default `BTS:XBTSX.BTC` book and hidden pool share a key; only the type icon separates them.
 - Resolve producer account IDs to names through the RPC pool.
 - Decide whether feed liveness should follow `feed_lifetime_sec`.
