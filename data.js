@@ -77,7 +77,19 @@ const OverlayData = (function () {
     }
 
     async function fetchES(body) {
-        return request(`${ES_BASE}/bitshares-*/_search`, body, null, "POST");
+        const response = await request(`${ES_BASE}/bitshares-*/_search`, body, null, "POST");
+        if (response && response._shards && response._shards.failed) {
+            throw partialResultError(response);
+        }
+        return response;
+    }
+
+    function partialResultError(response) {
+        const failure = response._shards && response._shards.failures && response._shards.failures[0];
+        const reason = failure && failure.reason
+            ? (failure.reason.reason || failure.reason.type || String(failure.reason))
+            : "unknown shard failure";
+        return new Error(`Elasticsearch returned partial results: ${reason}`);
     }
 
     function isRetryable(error) {
@@ -113,11 +125,7 @@ const OverlayData = (function () {
 
         const response = wrapper.response;
         if (wrapper.is_partial || (response._shards && response._shards.failed)) {
-            const failure = response._shards && response._shards.failures && response._shards.failures[0];
-            const reason = failure && failure.reason
-                ? (failure.reason.reason || failure.reason.type || String(failure.reason))
-                : "unknown shard failure";
-            throw new Error(`Elasticsearch returned partial results: ${reason}`);
+            throw partialResultError(response);
         }
         return response;
     }
