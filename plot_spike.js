@@ -334,16 +334,15 @@
 
         let traceIndex = 0;
         for (const producer of active) {
-            const series = seriesOnGrid(producer.samples, source.data.grid);
-            const y = series.map((point) => scalePrice(point.price, source, factor));
+            const y = producer.samples.map((sample) => scalePrice(sample.price, source, factor));
             traces.push({
                 type: "scatter",
                 mode: "lines",
-                x: series.map((point) => new Date(point.t)),
+                x: producer.samples.map((sample) => new Date(sample.t)),
                 y,
                 name: `${source.key} — ${producer.name}`,
                 visible: !source.muted && y.some(Number.isFinite),
-                connectgaps: false,
+                connectgaps: true,
                 line: { color: colorPalette[traceIndex % colorPalette.length], width: 1.5 },
                 hovertemplate: `${producer.name}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
             });
@@ -358,7 +357,7 @@
             y: medianPoints.map((point) => point.price),
             name: `${source.key} — median`,
             visible: !source.muted && medianPoints.some((point) => Number.isFinite(point.price)),
-            connectgaps: false,
+            connectgaps: true,
             line: { color: "#ffffff", width: 2 },
             hovertemplate: `${source.key} — median<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
         });
