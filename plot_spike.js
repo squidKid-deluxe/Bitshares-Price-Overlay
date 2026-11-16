@@ -384,7 +384,7 @@
         Plotly.react(plotArea, traces, {
             showlegend: false,
             hovermode: "closest",
-            dragmode: "pan",
+            dragmode: "zoom",
             margin: { l: 56, r: 12, t: 12, b: 30 },
             paper_bgcolor: "#0b1017",
             plot_bgcolor: "#0b1017",
