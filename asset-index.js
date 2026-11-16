@@ -337,6 +337,25 @@ const AssetIndex = (function () {
 
     let rpc = null;
 
+    function memoryStorage() {
+        const data = new Map();
+        return {
+            getItem: (key) => (data.has(key) ? data.get(key) : null),
+            setItem: (key, value) => { data.set(key, String(value)); },
+            removeItem: (key) => { data.delete(key); },
+        };
+    }
+
+    // Reading window.localStorage throws in private mode, with site data
+    // blocked, or with storage disabled. Fall back to memory for the session.
+    function safeStorage() {
+        try {
+            return window.localStorage || memoryStorage();
+        } catch (e) {
+            return memoryStorage();
+        }
+    }
+
     function defaultDeps() {
         return {
             fetchES: (body) => window.OverlayData.fetchES(body),
@@ -348,9 +367,9 @@ const AssetIndex = (function () {
                         "wss://btsws.roelandp.nl/wss",
                     ],
                 });
-                return rpc.getObjects(ids);
+                return rpc.getObjects(ids, { strict: true });
             },
-            storage: window.localStorage,
+            storage: safeStorage(),
             now: () => Date.now(),
         };
     }

@@ -289,11 +289,14 @@ class GrapheneRPC {
     /**
      * Batch get_objects with automatic chunking for >90 ids
      * @param {string[]} objectIds 
+     * @param {Object} [options]
+     * @param {boolean} [options.strict] - reject when a chunk fails instead of returning a partial map
      * @returns {Promise<Object>} map of objectId -> object
      */
-    async getObjects(objectIds) {
+    async getObjects(objectIds, options) {
         const results = [];
         const resultMap = {};
+        let firstError = null;
 
         for (let i = 0; i < objectIds.length; i += 90) {
             const chunk = objectIds.slice(i, i + 90);
@@ -307,8 +310,13 @@ class GrapheneRPC {
                 });
             } catch (error) {
                 console.error(`Error fetching objects chunk:`, error);
+                if (!firstError) firstError = error;
                 // Continue with other chunks
             }
+        }
+
+        if (options && options.strict && firstError) {
+            throw new Error(`Failed to fetch objects chunk: ${firstError.message || firstError}`);
         }
 
         return resultMap;

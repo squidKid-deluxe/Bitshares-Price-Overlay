@@ -70,11 +70,15 @@ function symbolOf(assetId) {
     return asset ? asset.symbol : assetId;
 }
 
+function poolNumber(poolId) {
+    return Number(poolId.split(".")[2]);
+}
+
 function poolResult(poolId, pool) {
     const a = symbolOf(pool.a);
     const b = symbolOf(pool.b);
     const key = `${a}:${b}`;
-    return searchResult(`${key} (${Number(poolId.split(".")[2])})`, "pools", {
+    return searchResult(`${key} (${poolNumber(poolId)})`, "pools", {
         kind: "pools",
         dataType: "pool",
         poolId,
@@ -91,7 +95,7 @@ function searchForPool(term) {
     const results = [];
     if (terms.length === 1) {
         const maybePoolId = terms[0];
-        if (/^\d+\.\d+\.\d+$/.test(maybePoolId)) {
+        if (/^1\.19\.\d+$/.test(maybePoolId)) {
             const pool = index().pools.get(maybePoolId);
             if (pool) results.push(poolResult(maybePoolId, pool));
         } else {
@@ -114,8 +118,12 @@ function searchForPool(term) {
         }
     }
 
-    results.sort((left, right) => (left.descriptor.key < right.descriptor.key ? -1
-        : left.descriptor.key > right.descriptor.key ? 1 : 0));
+    results.sort((left, right) => {
+        const leftKey = left.descriptor.key;
+        const rightKey = right.descriptor.key;
+        if (leftKey !== rightKey) return leftKey < rightKey ? -1 : 1;
+        return poolNumber(left.descriptor.poolId) - poolNumber(right.descriptor.poolId);
+    });
     return results.slice(0, 50);
 }
 
