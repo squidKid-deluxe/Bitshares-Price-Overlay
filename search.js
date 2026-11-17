@@ -142,9 +142,9 @@ function searchForBook(term) {
 
     const context = sourceContext();
 
-    // For each asset, record which query parts it matches. A book pair is
-    // valid only when the two assets' matched parts together cover every part.
-    const assetMatches = new Map();
+    // For each asset, record which query parts it matches.
+    const matchingIds = new Set();
+    const assetMatchedParts = new Map();
     for (const [id, asset] of index().assets) {
         const entry = {
             text: asset.symbol,
@@ -155,43 +155,56 @@ function searchForBook(term) {
         for (let pi = 0; pi < parts.length; pi += 1) {
             if (matchesParts([parts[pi]], entry)) matched.add(pi);
         }
-        if (matched.size) assetMatches.set(id, { entry, matched });
+        if (matched.size) {
+            matchingIds.add(id);
+            assetMatchedParts.set(id, matched);
+        }
     }
+    if (!matchingIds.size) return [];
 
-    const ids = [...assetMatches.keys()];
+    // Base candidates include every matching asset plus every source asset
+    // (so a source base like BTS can pair with a matching quote like XBTSX.BTC
+    // even though BTS itself doesn't contain "btc").
+    const baseIds = new Set(matchingIds);
+    for (const id of context.ids) baseIds.add(id);
+
     const seen = new Set();
     const entries = [];
 
-    for (let i = 0; i < ids.length; i += 1) {
-        for (let j = i + 1; j < ids.length; j += 1) {
-            const aInfo = assetMatches.get(ids[i]);
-            const bInfo = assetMatches.get(ids[j]);
-            const covered = new Set([...aInfo.matched, ...bInfo.matched]);
-            if (covered.size < parts.length) continue;
+    const allParts = new Set(parts.map((_, pi) => pi));
 
-            const idA = ids[i];
-            const idB = ids[j];
+    for (const baseId of baseIds) {
+        const baseMatched = assetMatchedParts.get(baseId) || new Set();
+        for (const quoteId of matchingIds) {
+            if (baseId === quoteId) continue;
+            // The two assets' matched parts must cover every query part.
+            const quoteMatched = assetMatchedParts.get(quoteId);
+            const covered = new Set([...baseMatched, ...quoteMatched]);
+            if (covered.size < allParts.size) continue;
+
             // Canonicalise by asset id so A:B and B:A are the same book.
-            const canonicalKey = idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+            const canonicalKey = baseId < quoteId ? `${baseId}:${quoteId}` : `${quoteId}:${baseId}`;
             if (seen.has(canonicalKey)) continue;
             seen.add(canonicalKey);
 
-            const firstId = idA < idB ? idA : idB;
-            const secondId = idA < idB ? idB : idA;
+            const firstId = baseId < quoteId ? baseId : quoteId;
+            const secondId = baseId < quoteId ? quoteId : baseId;
             const key = `${index().assets.get(firstId).symbol}:${index().assets.get(secondId).symbol}`;
             const text = key;
             const words = wordsOf(key);
 
-            let score = 0;
-            if (context.ids.has(idA) || context.ids.has(idB)) score = 2;
+            // Score: base on chart = 2, quote on chart = 1, symbol word match = 0.
+            let score = -1;
+            if (context.ids.has(firstId)) score = 2;
+            else if (context.ids.has(secondId)) score = 1;
             else if (
-                wordsOf(index().assets.get(idA).symbol).some((word) => context.words.has(word))
-                || wordsOf(index().assets.get(idB).symbol).some((word) => context.words.has(word))
-            ) score = 1;
+                wordsOf(index().assets.get(firstId).symbol).some((word) => context.words.has(word))
+                || wordsOf(index().assets.get(secondId).symbol).some((word) => context.words.has(word))
+            ) score = 0;
 
             entries.push({
                 text,
-                tier: matchTier(parts, { text, words, assetIds: [idA, idB] }),
+                tier: matchTier(parts, { text, words, assetIds: [baseId, quoteId] }),
                 score,
                 result: searchResult(key, "books", {
                     kind: "books",
