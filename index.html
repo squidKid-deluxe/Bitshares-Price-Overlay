@@ -260,7 +260,8 @@
         searchLoading.hidden = true;
     });
 
-    // Wire range presets.
+    // Wire range presets. Preset changes replot automatically; custom ranges
+    // leave the Plot button dirty until clicked.
     document.querySelectorAll("#rangePresets button[data-preset]").forEach((btn) => {
         btn.addEventListener("click", function () {
             const days = { "24H": 1, "7D": 7, "30D": 30, "90D": 90, "1Y": 365 }[this.dataset.preset];
@@ -269,6 +270,7 @@
             document.querySelectorAll("#rangePresets button[data-preset]").forEach((b) => {
                 b.classList.toggle("active", b === this);
             });
+            window.scheduleReload();
         });
     });
 

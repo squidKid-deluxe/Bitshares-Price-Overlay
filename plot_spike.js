@@ -1263,5 +1263,6 @@
 
     window.addSource = addSource;
     window.setRange = setRange;
+    window.scheduleReload = scheduleReload;
     window.loadSources = load;
 })();
