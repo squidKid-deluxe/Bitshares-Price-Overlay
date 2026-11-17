@@ -4,7 +4,7 @@
 
 Working data overlay. `index.html` and `main.css` define layout and visual feel. `data.js` holds the bucket grid, Elasticsearch query builders, async search runner, cache, and response parsers. `plot_spike.js` builds sources from the right sidebar, fetches their series, and renders one trace per source.
 
-The four rows in the right sidebar are hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a hidden `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are wired: an asset and pool index builds on page load, searching Books/Feeds/Pools filters that index, and a click adds a source row and replots automatically. The Plot button glows until clicked, and clicking Plot refetches all sources for the selected range. Refresh is wired and bypasses the cache.
+The four rows in the right sidebar are hard-coded with asset and pool IDs: a `BTS:XBTSX.BTC` book, a `HONEST.BTC` feed, a `BTS:HONEST.BTC` pool, and a second `BTS:XBTSX.BTC` pool. The left sidebar search fields, range presets, and Plot button are wired: an asset and pool index builds on page load, searching Books/Feeds/Pools filters that index, and a click adds a source row and replots automatically. The Plot button glows until clicked, and clicking Plot refetches all sources for the selected range. Refresh is wired and bypasses the cache.
 
 ## Run
 
@@ -36,7 +36,8 @@ Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and dat
 
 Each row in the right sidebar shows, in order: a source-type icon, the source key, and three action buttons.
 
-- The icon shape identifies the type (book, feed, pool). Its color is the source's trace color (hues grouped by type). It carries no text label.
+- The icon shape identifies the type (book, feed, pool). Its color is the source's trace color (hues grouped by type). Sources of the same type take different shades from that type's palette, so two feeds are not both the same green. It carries no text label.
+- Default sources are all visible; none starts muted.
 - Actions: invert (swap base and quote), mute/hide (keep the source but drop it from the plot), and remove.
 - Inverted and muted are independent states. An inverted row highlights its key and its invert button; a muted row dims and strikes through its key.
 - Hovering or focusing a row brightens that source's trace and dims the others. The row border and icon also glow in the trace color.

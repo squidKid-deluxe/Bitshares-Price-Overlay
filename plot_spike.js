@@ -17,9 +17,9 @@
     const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
     const COLORS = {
-        books: ["#6fb1ff", "#4a8df0"],
-        feeds: ["#38c793", "#2aa87c"],
-        pools: ["#c79bff", "#a974f0"],
+        books: ["#6fb1ff", "#4a8df0", "#7dd3fc", "#60a5fa", "#38bdf8", "#93c5fd"],
+        feeds: ["#38c793", "#2dd4bf", "#84cc16", "#10b981", "#4ade80", "#22d3ee"],
+        pools: ["#c79bff", "#a974f0", "#d946ef", "#a855f7", "#e879f9", "#7c3aed"],
     };
 
     const plotArea = document.getElementById("plotArea");
@@ -806,9 +806,14 @@
     function addSource(descriptor, silent) {
         const { kind, key, dataType, assetA, assetB, poolId, assetId, muted: mutedInitially, inverted: invertedInitially } = descriptor;
         const type = kind === "books" ? "books" : kind === "feeds" ? "feeds" : "pools";
+        // Same group, different shade: pick the first color of this type that
+        // is not already on the chart, so two feeds stay distinguishable.
         const color = (() => {
-            const pool = COLORS[type];
-            return pool[0] || "#d8bc27";
+            const palette = COLORS[type];
+            const used = new Set(state.sources
+                .filter((source) => source.type === type)
+                .map((source) => source.color));
+            return palette.find((shade) => !used.has(shade)) || palette[used.size % palette.length];
         })();
 
         // Duplicate detection: if an existing source has the same resolved key,
@@ -1064,7 +1069,7 @@
         { kind: "books", key: "BTS:XBTSX.BTC", dataType: "fills", assetA: "1.3.0", assetB: "1.3.4157" },
         { kind: "feeds", key: "HONEST.BTC", dataType: "feed", assetId: "1.3.5650", inverted: true },
         { kind: "pools", key: "BTS:HONEST.BTC", dataType: "pool", poolId: "1.19.66", assetA: "1.3.0", assetB: "1.3.5650" },
-        { kind: "pools", key: "BTS:XBTSX.BTC", dataType: "pool", poolId: "1.19.58", assetA: "1.3.0", assetB: "1.3.4157", muted: true },
+        { kind: "pools", key: "BTS:XBTSX.BTC", dataType: "pool", poolId: "1.19.58", assetA: "1.3.0", assetB: "1.3.4157" },
     ];
 
     defaultSources.forEach((descriptor) => addSource(descriptor, true));
