@@ -212,7 +212,7 @@
         for (const result of results) {
             const item = document.createElement("div");
             item.className = "search-result";
-            item.textContent = result.label;
+            item.innerHTML = window.renderToken(result.label);
             item.style.borderLeft = `3px solid ${typeColor}`;
             item.addEventListener("click", function () {
                 window.addSource(result.descriptor);
