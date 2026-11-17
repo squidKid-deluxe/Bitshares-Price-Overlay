@@ -165,7 +165,8 @@
         }
         for (const panel of tabPanels) {
             const active = panel.id === targetId + "Panel";
-            panel.toggleAttribute("hidden", !active);
+            if (active) panel.removeAttribute("hidden");
+            else panel.setAttribute("hidden", "");
         }
     }
 
