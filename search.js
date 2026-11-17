@@ -15,7 +15,7 @@ const POOL_ID = /^1\.19\.\d+$/;
 let sourceAssets = [];
 
 function setSourceAssets(ids) {
-    sourceAssets = Array.isArray(ids) ? ids.slice() : [];
+    sourceAssets = Array.isArray(ids) ? [...new Set(ids)] : [];
 }
 
 function index() {
@@ -111,6 +111,32 @@ function ranked(entries, queryLength) {
     });
 }
 
+/*
+ * Sort keys, in order: score (2 exact source asset, 1 shared symbol word,
+ * 0 none), tier (0 whole word, 1 word prefix, 2 inside a word), the gap
+ * between the query length and the result length, then the result text.
+ * Logged for browser debugging so a surprising order can be explained.
+ */
+function logRanking(kind, term, queryLength, entries, sources) {
+    if (typeof window === "undefined" || typeof console === "undefined") return;
+    const payload = {
+        kind,
+        query: term,
+        queryLength,
+        sortedBy: "score desc, tier asc, length gap asc, text asc",
+        rows: entries.map((entry, i) => ({
+            rank: i + 1,
+            label: entry.result.label,
+            score: entry.score || 0,
+            tier: entry.tier,
+            length: entry.text.length,
+            gap: Math.abs(queryLength - entry.text.length),
+        })),
+    };
+    if (sources) payload.sources = sources;
+    console.log(`[search:${kind}]`, payload);
+}
+
 function searchForBook(term) {
     const terms = splitTerm(term);
     if (terms.length !== 2) return [];
@@ -150,7 +176,10 @@ function searchForFeed(term) {
             }),
         });
     }
-    return ranked(entries, term.trim().length).map((entry) => entry.result);
+    const length = term.trim().length;
+    const sorted = ranked(entries, length);
+    logRanking("feeds", term.trim(), length, sorted);
+    return sorted.map((entry) => entry.result);
 }
 
 function symbolOf(assetId) {
@@ -223,7 +252,9 @@ function searchForPool(term) {
             result: poolResult(poolId, pool),
         });
     }
-    return ranked(entries, trimmed.length).map((entry) => entry.result);
+    const sorted = ranked(entries, trimmed.length);
+    logRanking("pools", trimmed, trimmed.length, sorted, sourceAssets.map((id) => `${symbolOf(id)} (${id})`));
+    return sorted.map((entry) => entry.result);
 }
 
 function searchAll(term) {
