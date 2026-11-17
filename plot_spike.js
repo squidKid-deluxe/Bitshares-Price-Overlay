@@ -690,19 +690,16 @@
     }
 
     /*
-     * A source added by the user is quoted one way round; the user's earlier
-     * sources may already be showing the other. Judge every new source against
-     * the user's own visible sources, not the startup defaults, and against
-     * the chart as it was before this batch so two sources added together
-     * cannot drag each other into range. The first user source has no
-     * reference, so it always keeps its natural orientation.
+     * A source added by the user is quoted one way round; the chart may
+     * already be showing the other. Judge every new source against the chart
+     * as it was before this batch so two sources added together cannot drag
+     * each other into range. With no other source on the chart there is no
+     * scale to fit, so the first source keeps its natural orientation.
      */
     function autoInvertPendingSources() {
         const pending = state.sources.filter((source) => source.pendingAutoInvert);
         if (!pending.length || !window.AutoInvert) return;
-        const chart = visibleLogRange(state.sources.filter((source) =>
-            source.addedByUser && !source.pendingAutoInvert
-        ));
+        const chart = visibleLogRange(state.sources.filter((source) => !source.pendingAutoInvert));
         for (const source of pending) {
             const range = sourceLogRange(source);
             if (!range) continue;
@@ -913,7 +910,6 @@
             inverted: invertedInitially === true,
             muted: mutedInitially || false,
             detailMode: false,
-            addedByUser: !silent,
             color,
             data: null,
             producers: [],
