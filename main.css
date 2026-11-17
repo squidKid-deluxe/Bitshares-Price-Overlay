@@ -782,13 +782,13 @@ button {
 }
 
 .sources-invert-all {
-    height: 22px;
-    padding: 0 8px;
+    height: 26px;
+    padding: 0 10px;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 7px;
     background: transparent;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 13px;
     white-space: nowrap;
 }
 
