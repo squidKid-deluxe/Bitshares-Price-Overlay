@@ -333,7 +333,7 @@
                 x: points.map((point) => new Date(point.t)),
                 y,
                 name: source.key,
-                visible: !source.muted && !source.medianMuted && y.some(Number.isFinite),
+                visible: !source.muted && y.some(Number.isFinite),
                 connectgaps: true,
                 line: { color: source.color, width: 2 },
                 hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
@@ -382,7 +382,6 @@
 
     function buildFeedDetailTraces(source) {
         const active = source.producers.filter((producer) => !producer.muted);
-        if (!active.length) return [];
 
         const factor = priceScaleFactor(source);
         const traces = [];
@@ -613,12 +612,19 @@
             source.feederCount.title = "No price feeders in this range";
             return;
         }
-        // The median counts as one virtual line above the producers.
+        // The median counts as one virtual line above the producers. Outside
+        // detail mode it is always drawn, so it always counts as active there.
         const lines = total + 1;
-        const activeLines = active + (source.medianMuted ? 0 : 1);
+        const medianHidden = source.medianMuted && source.detailMode;
+        const activeLines = active + (medianHidden ? 0 : 1);
         source.feederCount.textContent = activeLines === lines ? String(lines) : `${activeLines}/${lines}`;
         source.feederCount.classList.toggle("empty", activeLines === 0);
         source.feederCount.title = `${activeLines} of ${lines} feeder lines active`;
+    }
+
+    function medianToggleTitle(source) {
+        if (!source.detailMode) return "Median is always shown outside detail mode";
+        return source.medianMuted ? "Show median" : "Hide median";
     }
 
     function buildProducerList(source) {
@@ -626,8 +632,9 @@
         if (!list) return;
         list.innerHTML = "";
 
-        // Virtual row for the aggregate line. The median is drawn above the
-        // producers and is hidden independently of their mutes.
+        // Virtual row for the aggregate line. The median is only hideable in
+        // detail mode, where its line is one of several; outside detail mode it
+        // is the feed itself, so the toggle stays disabled and the line draws.
         if (source.producers.length) {
             const row = document.createElement("div");
             row.className = "producer-row median";
@@ -636,23 +643,27 @@
             const name = document.createElement("span");
             name.className = "producer-name";
             name.textContent = "Median";
-            name.title = "Median of all feeders";
+            name.title = source.detailMode
+                ? "Median of all feeders"
+                : "Always shown outside detail mode";
 
             const toggle = document.createElement("button");
             toggle.className = "producer-toggle";
             toggle.type = "button";
+            toggle.disabled = !source.detailMode;
             toggle.setAttribute("aria-pressed", String(source.medianMuted));
             toggle.classList.toggle("active", source.medianMuted);
             toggle.innerHTML = source.medianMuted ? EYE_OFF : EYE;
-            toggle.title = source.medianMuted ? "Show median" : "Hide median";
+            toggle.title = medianToggleTitle(source);
 
             toggle.addEventListener("click", () => {
+                if (!source.detailMode) return;
                 source.medianMuted = !source.medianMuted;
                 row.classList.toggle("muted", source.medianMuted);
                 toggle.classList.toggle("active", source.medianMuted);
                 toggle.setAttribute("aria-pressed", String(source.medianMuted));
                 toggle.innerHTML = source.medianMuted ? EYE_OFF : EYE;
-                toggle.title = source.medianMuted ? "Show median" : "Hide median";
+                toggle.title = medianToggleTitle(source);
                 updateFeederCount(source);
                 render();
             });
@@ -803,6 +814,8 @@
                 source.detailMode = !source.detailMode;
                 detailBtn.classList.toggle("active", source.detailMode);
                 detailBtn.setAttribute("aria-pressed", String(source.detailMode));
+                if (!source.detailMode) source.medianMuted = false;
+                buildProducerList(source);
                 render();
             });
         }

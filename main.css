@@ -971,6 +971,16 @@ button {
     color: var(--muted);
 }
 
+.producer-toggle:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.producer-toggle:disabled:hover {
+    background: transparent;
+    color: var(--faint);
+}
+
 .producer-row.muted {
     opacity: 0.5;
 }
