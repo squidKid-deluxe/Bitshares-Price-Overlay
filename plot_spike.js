@@ -28,6 +28,7 @@
     const sourceCount = document.querySelector(".sources-count");
     const progressLine = document.getElementById("progressLine");
     const errorBanner = document.getElementById("errorBanner");
+    const invertAllBtn = document.getElementById("invertAllBtn");
 
     const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false, dirty: false, range: null };
     let producerListCount = 0;
@@ -671,25 +672,37 @@
     }
 
     function applyInvertState(source) {
-        if (!source.row) return;
-        source.row.classList.toggle("inverted", source.inverted);
-        const invertBtn = source.row.querySelector(".icon-btn.invert");
-        if (!invertBtn) return;
-        invertBtn.classList.toggle("active", source.inverted);
-        invertBtn.setAttribute("aria-pressed", String(source.inverted));
-        invertBtn.title = source.inverted ? "Inverted price (click to restore)" : "Invert price";
+        const inverted = source.inverted === true;
+        if (source.row) {
+            source.row.classList.toggle("inverted", inverted);
+            const invertBtn = source.row.querySelector(".icon-btn.invert");
+            if (invertBtn) {
+                invertBtn.classList.toggle("active", inverted);
+                invertBtn.setAttribute("aria-pressed", String(inverted));
+                invertBtn.title = inverted ? "Inverted price (click to restore)" : "Invert price";
+            }
+        }
+        updateInvertAllButton();
+    }
+
+    function updateInvertAllButton() {
+        invertAllBtn.disabled = state.sources.length === 0;
     }
 
     /*
-     * A source added by the user is quoted one way round; the chart may
-     * already be showing the other. Judge every new source against the chart
-     * as it was before this batch so two sources added together cannot drag
-     * each other into range.
+     * A source added by the user is quoted one way round; the user's earlier
+     * sources may already be showing the other. Judge every new source against
+     * the user's own visible sources, not the startup defaults, and against
+     * the chart as it was before this batch so two sources added together
+     * cannot drag each other into range. The first user source has no
+     * reference, so it always keeps its natural orientation.
      */
     function autoInvertPendingSources() {
         const pending = state.sources.filter((source) => source.pendingAutoInvert);
         if (!pending.length || !window.AutoInvert) return;
-        const chart = visibleLogRange(state.sources.filter((source) => !source.pendingAutoInvert));
+        const chart = visibleLogRange(state.sources.filter((source) =>
+            source.addedByUser && !source.pendingAutoInvert
+        ));
         for (const source of pending) {
             const range = sourceLogRange(source);
             if (!range) continue;
@@ -739,6 +752,7 @@
             if (source.producersEl) source.producersEl.remove();
             row.remove();
             publishSourceAssets();
+            updateInvertAllButton();
             render();
         });
 
@@ -896,9 +910,10 @@
             assetB,
             assetId,
             poolId,
-            inverted: invertedInitially,
+            inverted: invertedInitially === true,
             muted: mutedInitially || false,
             detailMode: false,
+            addedByUser: !silent,
             color,
             data: null,
             producers: [],
@@ -1071,6 +1086,16 @@
     document.getElementById("refreshBtn").addEventListener("click", () => {
         OverlayData.clearCache();
         load(true);
+    });
+
+    invertAllBtn.addEventListener("click", () => {
+        if (!state.sources.length) return;
+        for (const source of state.sources) {
+            source.inverted = source.inverted !== true;
+            source.pendingAutoInvert = false;
+            applyInvertState(source);
+        }
+        render();
     });
 
     window.addEventListener("resize", () => {

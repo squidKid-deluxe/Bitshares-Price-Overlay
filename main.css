@@ -731,6 +731,33 @@ button {
     place-items: center;
 }
 
+.sources-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sources-invert-all {
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.sources-invert-all:hover {
+    border-color: #2c3848;
+    color: var(--text);
+}
+
+.sources-invert-all:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 /* Fixed-width vertical list: rows share one column, never wrap */
 .source-list {
     display: flex;
