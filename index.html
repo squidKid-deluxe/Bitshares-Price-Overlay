@@ -63,31 +63,27 @@
                     <span class="search-loading-text">Searching…</span>
                 </div>
                 <div id="searchResults" class="search-results-grid">
-                    <div class="result-box" id="boxBooks" data-open="true">
-                        <button class="result-box-header" type="button" style="--type-color: #6fb1ff;" aria-expanded="true" aria-controls="boxBooksItems">
-                            <span class="result-box-label">Books</span>
+                    <div class="search-tabs">
+                        <button class="tab-button active" type="button" data-target="boxBooks" style="--type-color: #6fb1ff;" aria-selected="true">
+                            <span class="tab-label">Books</span>
                         </button>
-                        <div class="result-box-clip">
-                            <div class="result-box-items" id="boxBooksItems"></div>
-                        </div>
+                        <button class="tab-button" type="button" data-target="boxFeeds" style="--type-color: #38c793;" aria-selected="false">
+                            <span class="tab-label">Feeds</span>
+                        </button>
+                        <button class="tab-button" type="button" data-target="boxPools" style="--type-color: #c79bff;" aria-selected="false">
+                            <span class="tab-label">Pools</span>
+                        </button>
+                    </div>
+                    <div class="tabpanel" id="boxBooksPanel">
+                        <div class="result-box-items" id="boxBooksItems"></div>
                         <div class="result-box-empty" id="boxBooksEmpty" hidden>No results</div>
                     </div>
-                    <div class="result-box" id="boxFeeds" data-open="false">
-                        <button class="result-box-header" type="button" style="--type-color: #38c793;" aria-expanded="false" aria-controls="boxFeedsItems">
-                            <span class="result-box-label">Feeds</span>
-                        </button>
-                        <div class="result-box-clip">
-                            <div class="result-box-items" id="boxFeedsItems"></div>
-                        </div>
+                    <div class="tabpanel hidden" id="boxFeedsPanel">
+                        <div class="result-box-items" id="boxFeedsItems"></div>
                         <div class="result-box-empty" id="boxFeedsEmpty" hidden>No results</div>
                     </div>
-                    <div class="result-box" id="boxPools" data-open="false">
-                        <button class="result-box-header" type="button" style="--type-color: #c79bff;" aria-expanded="false" aria-controls="boxPoolsItems">
-                            <span class="result-box-label">Pools</span>
-                        </button>
-                        <div class="result-box-clip">
-                            <div class="result-box-items" id="boxPoolsItems"></div>
-                        </div>
+                    <div class="tabpanel hidden" id="boxPoolsPanel">
+                        <div class="result-box-items" id="boxPoolsItems"></div>
                         <div class="result-box-empty" id="boxPoolsEmpty" hidden>No results</div>
                     </div>
                 </div>
@@ -151,28 +147,34 @@
     const searchLoading = document.getElementById("searchLoading");
 
     /*
-     * The three result sections behave like a radio group: exactly one is
-     * unfolded, and clicking a header folds the current one and unfolds the
-     * clicked one. Clicking the open header is a no-op.
+     * The three result sections behave like tabs: exactly one panel is
+     * visible, and clicking a tab switches to it.
      */
-    const resultBoxes = ["boxBooks", "boxFeeds", "boxPools"].map(function (id) {
-        return document.getElementById(id);
+    const tabButtons = ["boxBooks", "boxFeeds", "boxPools"].map(function (id) {
+        return document.querySelector(".search-tabs .tab-button[data-target='" + id + "']");
+    });
+    const tabPanels = ["boxBooks", "boxFeeds", "boxPools"].map(function (id) {
+        return document.getElementById(id + "Panel");
     });
 
-    function openResultBox(id) {
-        for (const box of resultBoxes) {
-            const open = box.id === id;
-            box.dataset.open = String(open);
-            box.querySelector(".result-box-header").setAttribute("aria-expanded", String(open));
+    function openTab(targetId) {
+        for (const btn of tabButtons) {
+            const active = btn.dataset.target === targetId;
+            btn.classList.toggle("active", active);
+            btn.setAttribute("aria-selected", String(active));
+        }
+        for (const panel of tabPanels) {
+            const active = panel.id === targetId + "Panel";
+            panel.toggleAttribute("hidden", !active);
         }
     }
 
-    resultBoxes.forEach(function (box) {
-        box.querySelector(".result-box-header").addEventListener("click", function () {
-            openResultBox(box.id);
+    tabButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            openTab(btn.dataset.target);
         });
     });
-    openResultBox("boxBooks");
+    openTab("boxBooks");
 
     // Debounce helper.
     function debounce(fn, ms) {

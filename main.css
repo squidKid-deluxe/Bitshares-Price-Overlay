@@ -297,72 +297,59 @@ button {
     gap: 10px;
 }
 
-.result-box {
+/* Tab strip: one tab per source type, only one panel visible at a time. */
+.search-tabs {
     display: flex;
-    flex-direction: column;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: #0a0f15;
-    overflow: hidden;
+    gap: 0;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 6px;
 }
 
-.result-box-header {
+.tab-button {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 100%;
     padding: 6px 10px;
     border: 0;
-    border-left: 4px solid var(--type-color, var(--muted));
-    border-bottom: 1px solid var(--line);
+    border-bottom: 2px solid transparent;
     border-radius: 0;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.08em;
-    text-align: left;
     text-transform: uppercase;
-    color: var(--type-color, var(--text));
-    background: rgba(0, 0, 0, 0.2);
+    color: var(--muted);
+    background: transparent;
     cursor: pointer;
+    white-space: nowrap;
 }
 
-.result-box-header:hover {
+.tab-button.active {
+    color: var(--type-color, var(--text));
+    border-bottom-color: var(--type-color, var(--text));
+    background: rgba(0, 0, 0, 0.2);
+}
+
+.tab-button:hover {
+    color: var(--text);
     background: rgba(255, 255, 255, 0.04);
 }
 
-.result-box-header:focus-visible {
+.tab-button:focus-visible {
     outline: 2px solid var(--gold);
     outline-offset: -2px;
 }
 
-/* Chevron marks the one unfolded section, like a radio group. */
-.result-box-header::after {
-    content: "▾";
-    font-size: 10px;
-    opacity: 0.75;
-    transition: transform 180ms ease;
-}
-
-.result-box[data-open="false"] .result-box-header::after {
-    transform: rotate(-90deg);
-}
-
-.result-box-label {
+.tab-label {
     flex: 1;
 }
 
-/* Grid-row animation: unfolds to the content height without measuring it. */
-.result-box-clip {
-    display: grid;
-    grid-template-rows: 1fr;
-    flex: 1 1 auto;
+/* Only the active tabpanel is visible; others are hidden via [hidden]. */
+.tabpanel {
     min-height: 0;
-    overflow: hidden;
-    transition: grid-template-rows 180ms ease;
 }
 
-.result-box[data-open="false"] .result-box-clip {
-    grid-template-rows: 0fr;
+.tabpanel.hidden {
+    display: none;
 }
 
 .result-box-items {
@@ -370,10 +357,6 @@ button {
     max-height: 150px;
     overflow-y: auto;
     padding: 4px 0;
-}
-
-.result-box[data-open="false"] .result-box-empty {
-    display: none;
 }
 
 .result-box-items .search-result {
@@ -1101,21 +1084,18 @@ button {
         min-height: 0;
     }
 
-    .result-box {
-        flex: 0 0 auto;
-        transition: flex-grow 180ms ease;
-    }
-
-    .result-box[data-open="true"] {
-        flex: 1 1 auto;
-    }
-
-    .result-box-header {
+    .search-tabs {
         flex: none;
     }
 
-    .result-box-clip {
-        flex: 1 1 0;
+    .tabpanel {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+    }
+
+    .tabpanel.hidden {
+        display: none;
     }
 
     .result-box-items {
