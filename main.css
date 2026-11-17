@@ -900,6 +900,26 @@ button {
     height: 14px;
 }
 
+/* Gray circle when a source published nothing in range (for example a pool
+   with no swaps). Distinct from the amber scale warning. */
+.no-data-warning {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--muted);
+}
+
+.no-data-warning[hidden] {
+    display: none;
+}
+
+.no-data-warning svg {
+    width: 14px;
+    height: 14px;
+}
+
 /* Feeder count on feed rows: plain number, only shown when useful */
 .feeder-count {
     flex: none;

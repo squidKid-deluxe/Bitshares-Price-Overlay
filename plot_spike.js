@@ -283,6 +283,16 @@
         }
     }
 
+    function applyNoDataWarning(source) {
+        if (!source.noDataEl) return;
+        source.noDataEl.hidden = !source.noData;
+        if (source.noData) {
+            source.noDataEl.title = "No data in this range";
+        } else {
+            source.noDataEl.removeAttribute("title");
+        }
+    }
+
     function pointsFor(source) {
         const points = feedPoints(source);
         if (!points.length) return [];
@@ -521,6 +531,7 @@
         if (count === 0) return;
 
         updateScaleWarnings();
+        for (const source of state.sources) applyNoDataWarning(source);
         const traces = buildTraces();
 
         Plotly.react(plotArea, traces, {
@@ -1001,6 +1012,14 @@
         warningEl.hidden = true;
         warningEl.innerHTML = warningSvg;
 
+        // Gray circle when a source published nothing in range (for example a
+        // pool with no swaps). Distinct from the amber scale warning.
+        const noDataSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></svg>';
+        const noDataEl = document.createElement("span");
+        noDataEl.className = "no-data-warning";
+        noDataEl.hidden = true;
+        noDataEl.innerHTML = noDataSvg;
+
         const actions = document.createElement("span");
         actions.className = "source-actions";
 
@@ -1043,6 +1062,7 @@
         row.appendChild(icon);
         row.appendChild(keySpan);
         row.appendChild(warningEl);
+        row.appendChild(noDataEl);
         row.appendChild(actions);
 
         const sourceList = document.getElementById("sourcesBar").querySelector(".source-list");
@@ -1060,6 +1080,7 @@
         const source = {
             row,
             warningEl,
+            noDataEl,
             type,
             kind: dataType,
             key: displayKey,
@@ -1071,6 +1092,7 @@
             muted: mutedInitially || false,
             detailMode: false,
             medianMuted: false,
+            noData: false,
             color,
             data: null,
             producers: [],
@@ -1164,6 +1186,13 @@
             });
         } finally {
             clearTimeout(timeout);
+        }
+
+        // A source that published nothing in range gets a gray no-data icon,
+        // distinct from the amber scale warning.
+        for (const source of state.sources) {
+            source.noData = !hasData(source);
+            applyNoDataWarning(source);
         }
 
         if (token !== loadToken) return;
