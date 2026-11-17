@@ -23,10 +23,6 @@ function index() {
     return typeof window !== "undefined" ? window.AssetIndex : global.AssetIndex;
 }
 
-function splitTerm(term) {
-    return term.split(/[: ]+/).map((t) => t.replace(/\.+$/, "")).filter((t) => t !== "");
-}
-
 function searchResult(label, kind, descriptor) {
     return { label, kind, descriptor };
 }
@@ -139,19 +135,81 @@ function logRanking(kind, term, queryLength, entries, sources) {
 }
 
 function searchForBook(term) {
-    const terms = splitTerm(term);
-    if (terms.length !== 2) return [];
-    const a = resolveSymbol(terms[0]);
-    const b = resolveSymbol(terms[1]);
-    if (!a || !b || a.id === b.id) return [];
-    const key = `${a.symbol}:${b.symbol}`;
-    return [searchResult(key, "books", {
-        kind: "books",
-        dataType: "fills",
-        assetA: a.id,
-        assetB: b.id,
-        key,
-    })];
+    const trimmed = term.trim();
+    if (!trimmed) return [];
+    const parts = queryParts(trimmed);
+    if (!parts.length) return [];
+
+    const context = sourceContext();
+
+    // For each asset, record which query parts it matches. A book pair is
+    // valid only when the two assets' matched parts together cover every part.
+    const assetMatches = new Map();
+    for (const [id, asset] of index().assets) {
+        const entry = {
+            text: asset.symbol,
+            words: wordsOf(asset.symbol),
+            assetIds: [id],
+        };
+        const matched = new Set();
+        for (let pi = 0; pi < parts.length; pi += 1) {
+            if (matchesParts([parts[pi]], entry)) matched.add(pi);
+        }
+        if (matched.size) assetMatches.set(id, { entry, matched });
+    }
+
+    const ids = [...assetMatches.keys()];
+    const seen = new Set();
+    const entries = [];
+
+    for (let i = 0; i < ids.length; i += 1) {
+        for (let j = i + 1; j < ids.length; j += 1) {
+            const aInfo = assetMatches.get(ids[i]);
+            const bInfo = assetMatches.get(ids[j]);
+            const covered = new Set([...aInfo.matched, ...bInfo.matched]);
+            if (covered.size < parts.length) continue;
+
+            const idA = ids[i];
+            const idB = ids[j];
+            // Canonicalise by asset id so A:B and B:A are the same book.
+            const canonicalKey = idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+            if (seen.has(canonicalKey)) continue;
+            seen.add(canonicalKey);
+
+            const firstId = idA < idB ? idA : idB;
+            const secondId = idA < idB ? idB : idA;
+            const key = `${index().assets.get(firstId).symbol}:${index().assets.get(secondId).symbol}`;
+            const text = key;
+            const words = wordsOf(key);
+
+            let score = 0;
+            if (context.ids.has(idA) || context.ids.has(idB)) score = 2;
+            else if (
+                wordsOf(index().assets.get(idA).symbol).some((word) => context.words.has(word))
+                || wordsOf(index().assets.get(idB).symbol).some((word) => context.words.has(word))
+            ) score = 1;
+
+            entries.push({
+                text,
+                tier: matchTier(parts, { text, words, assetIds: [idA, idB] }),
+                score,
+                result: searchResult(key, "books", {
+                    kind: "books",
+                    dataType: "fills",
+                    assetA: firstId,
+                    assetB: secondId,
+                    key,
+                }),
+            });
+        }
+    }
+
+    const sorted = ranked(entries, trimmed.length);
+    logRanking("books", trimmed, trimmed.length, sorted, sourceAssets.map((id) => `${symbolOf(id)} (${id})`));
+    // Book cross-products can explode with common substrings (e.g. "btc"
+    // matches hundreds of assets, yielding tens of thousands of pairs). Cap
+    // at 100 ranked results; the user can add more search terms to narrow.
+    return sorted.slice(0, 100).map((entry) => entry.result);
 }
 
 function searchForFeed(term) {

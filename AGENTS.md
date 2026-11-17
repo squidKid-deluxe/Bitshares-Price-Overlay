@@ -100,7 +100,9 @@ Only add the suffix when needed; a unique pair stays clean. The suffix matches s
 
 ## Search matching
 
-Feeds/pools split query on whitespace into AND terms, then each term on `:` and `.` into words. A result matches when every query word is a substring of one of its words. Word order does not matter. Ranking: whole-word, prefix, inside-word, `|queryLength - resultLength|`, alphabetical. Results are never capped. Books require an exact `A:B` pair where both symbols resolve and differ.
+Feeds/pools split query on whitespace into AND terms, then each term on `:` and `.` into words. A result matches when every query word is a substring of one of its words. Word order does not matter. Ranking: whole-word, prefix, inside-word, `|queryLength - resultLength|`, alphabetical. Results are never capped.
+
+Books use the same tokenization (whitespace AND-terms, `:`/`.` word split, live id pinning) but cross-product matching assets into unordered pairs (`A:B` ≡ `B:A`, canonicalized by asset id). A pair is valid only when every query part is matched by at least one of its two symbols. Single-part queries pair all matching assets against each other; multi-part queries pair part[i]×part[j] for i<j. Ranking: source-context base score (2 exact source asset, 1 shared symbol word), tier, length gap, alphabetical. Book cross-products are capped at 100 ranked results — common substrings (e.g. "btc") match hundreds of assets and would otherwise yield tens of thousands of pairs. Add more search terms to narrow.
 
 Pool results lead with bases similar to chart sources (score 2 exact, 1 shared symbol word). `plot_spike.js` publishes source asset ids through `Search.setSourceAssets`, adding `1.3.0` for every feed.
 
