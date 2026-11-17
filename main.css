@@ -10,6 +10,7 @@
     --faint: #8694a7;
     --gold: #d8bc27;
     --gold-bright: #e7ca35;
+    --invert: #58a6ff;
     --red: #ff5f6d;
     --green: #38c793;
 }
@@ -894,8 +895,8 @@ button {
 }
 
 .icon-btn.invert.active {
-    color: var(--gold);
-    background: rgba(216, 188, 39, 0.1);
+    color: var(--invert);
+    background: rgba(88, 166, 255, 0.12);
 }
 
 .icon-btn.mute.active {
@@ -1009,7 +1010,7 @@ button {
 }
 
 .source-row.inverted .source-key {
-    color: var(--gold-bright);
+    color: var(--invert);
 }
 
 .source-row.muted {

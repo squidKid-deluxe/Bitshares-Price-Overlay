@@ -127,3 +127,4 @@ Search errors (ES down, malformed response) are shown via `#errorBanner` with a 
 - Dark theme driven by CSS variables in `main.css` (`--page`, `--plot`, `--panel`, `--text`, `--muted`, `--faint`, `--gold`, `--red`, `--green`, `--line`).
 - Keep contrast readable: headers use the full text color, not the faint color.
 - Gold (`--gold`) is the primary accent, used for the Plot button and focus rings. Do not use it for every border.
+- Inverted sources are blue (`--invert`), not gold. Gold stays with the primary accent and the amber scale warning, so an inverted source and a flagged source never look alike.
