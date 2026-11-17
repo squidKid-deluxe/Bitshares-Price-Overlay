@@ -863,6 +863,7 @@
             if (inverted === source.inverted) continue;
             source.inverted = inverted;
             applyInvertState(source);
+            writeHash();
         }
     }
 
