@@ -17,6 +17,7 @@ Open `index.html` directly in a browser. Plotly loads from `cdn.plot.ly` and dat
 - `data.js` - Data layer: bucket grid, ES query builders, async search with polling and cache, OHLC and feed parsers, `fetchES` plain-search export.
 - `asset-index.js` - Client-side asset and pool index: one ES query for ops 10/11/59/60, RPC gap fill, localStorage persistence, block-time cursor refresh.
 - `search.js` - Left-sidebar search: synchronous lookups in the local index, `resolveSymbol`, `searchForBook`, `searchForFeed`, `searchForPool`.
+- `auto-invert.js` - Pure log-range test for auto-inverting a newly added source.
 - `plot_spike.js` - App: source descriptors from the DOM, fetch orchestration, trace construction, row controls, `addSource`, `setRange`, dirty flag.
 - `docs/superpowers/plans/` - Implementation plans.
 - `docs/superpowers/specs/` - Design specs.
@@ -70,6 +71,7 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 - All sources must be bucketed onto the same timestamps before plotting. If traces carry different x values, their candles sit at different x positions and read as interleaved columns instead of an overlay.
 - Plot actual unit prices, not an index. Sources quote different assets, so the y axis is logarithmic and every value must stay positive.
 - Apply inversion before precision scaling. The inverted series uses the reciprocal factor.
+- A source added from the search is auto-inverted when its natural prices sit entirely outside the chart's current log range but its reciprocal lands inside it. The comparison uses the other visible sources as they are displayed (muted sources excluded) and every new source in a batch is judged against the pre-batch chart. If neither orientation fits, the source is left alone. The row's invert button reflects the result. Silent startup sources are never auto-inverted.
 - Pools and fills draw candlesticks. Feeds draw a line in both styles.
 - Candlestick traces do not honor trace-level opacity reliably. Set translucent bodies with `increasing.fillcolor` / `decreasing.fillcolor` (`rgba(...)`) and keep the wick lines opaque.
 - Pass nulls through to Plotly for empty buckets. Never build an x coordinate from a null candle: `new Date(null)` is 1970 and stretches the x axis.

@@ -233,6 +233,53 @@
             : candlesFor(source).some(Boolean);
     }
 
+    /*
+     * Scaled prices in the source's natural (non-inverted) orientation.
+     * Inverting is a reciprocal, so one orientation is enough to judge how a
+     * source's scale compares with the rest of the chart. Candles contribute
+     * both extremes so the comparison covers what the log axis actually draws.
+     */
+    function rawScaledValues(source) {
+        if (!source.data) return [];
+        const precisions = state.precisions || {};
+        if (source.kind === "feed") {
+            const quoteId = source.data.quoteId;
+            const factor = OverlayData.priceFactor(precisions[source.assetId], precisions[quoteId]);
+            return feedPoints(source).map((point) => point.price * factor);
+        }
+        const factor = OverlayData.priceFactor(precisions[source.assetA], precisions[source.assetB]);
+        const values = [];
+        for (const candle of source.data.candles || []) {
+            if (!candle || !Number.isFinite(candle.h) || !Number.isFinite(candle.l)) continue;
+            values.push(candle.h * factor, candle.l * factor);
+        }
+        return values;
+    }
+
+    function sourceLogRange(source) {
+        if (!window.AutoInvert) return null;
+        return window.AutoInvert.rangeLog10(rawScaledValues(source));
+    }
+
+    function sourceDisplayedLogRange(source) {
+        const range = sourceLogRange(source);
+        if (!range) return null;
+        return source.inverted ? { min: -range.max, max: -range.min } : range;
+    }
+
+    function visibleLogRange(sources) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (const source of sources) {
+            if (source.muted) continue;
+            const range = sourceDisplayedLogRange(source);
+            if (!range) continue;
+            if (range.min < min) min = range.min;
+            if (range.max > max) max = range.max;
+        }
+        return min <= max ? { min, max } : null;
+    }
+
     function seriesOnGrid(samples, grid) {
         const byTime = new Map();
         for (const sample of samples) {
@@ -623,6 +670,37 @@
         buildProducerList(source);
     }
 
+    function applyInvertState(source) {
+        if (!source.row) return;
+        source.row.classList.toggle("inverted", source.inverted);
+        const invertBtn = source.row.querySelector(".icon-btn.invert");
+        if (!invertBtn) return;
+        invertBtn.classList.toggle("active", source.inverted);
+        invertBtn.setAttribute("aria-pressed", String(source.inverted));
+        invertBtn.title = source.inverted ? "Inverted price (click to restore)" : "Invert price";
+    }
+
+    /*
+     * A source added by the user is quoted one way round; the chart may
+     * already be showing the other. Judge every new source against the chart
+     * as it was before this batch so two sources added together cannot drag
+     * each other into range.
+     */
+    function autoInvertPendingSources() {
+        const pending = state.sources.filter((source) => source.pendingAutoInvert);
+        if (!pending.length || !window.AutoInvert) return;
+        const chart = visibleLogRange(state.sources.filter((source) => !source.pendingAutoInvert));
+        for (const source of pending) {
+            const range = sourceLogRange(source);
+            if (!range) continue;
+            source.pendingAutoInvert = false;
+            const inverted = window.AutoInvert.shouldInvert(chart, range);
+            if (inverted === source.inverted) continue;
+            source.inverted = inverted;
+            applyInvertState(source);
+        }
+    }
+
     function bindRow(source, row) {
         row.title = source.key;
         row.style.setProperty("--trace-color", source.color);
@@ -641,10 +719,8 @@
 
         invertBtn.addEventListener("click", () => {
             source.inverted = !source.inverted;
-            row.classList.toggle("inverted", source.inverted);
-            invertBtn.classList.toggle("active", source.inverted);
-            invertBtn.setAttribute("aria-pressed", String(source.inverted));
-            invertBtn.title = source.inverted ? "Inverted price (click to restore)" : "Invert price";
+            source.pendingAutoInvert = false;
+            applyInvertState(source);
             render();
         });
 
@@ -676,6 +752,7 @@
         }
 
         bindProducers(source, row);
+        applyInvertState(source);
     }
 
     function setRange(range) {
@@ -830,6 +907,7 @@
         state.sources.push(source);
         publishSourceAssets();
         if (!silent) {
+            source.pendingAutoInvert = true;
             state.dirty = true;
             document.getElementById("plotBtn").classList.add("dirty");
             scheduleReload();
@@ -917,6 +995,8 @@
         }
 
         if (token !== loadToken) return;
+
+        autoInvertPendingSources();
 
         if (failures.length) {
             progressLine.style.width = "0%";
