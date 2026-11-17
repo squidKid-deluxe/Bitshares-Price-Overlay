@@ -857,7 +857,16 @@
         const chart = visibleLogRange(state.sources.filter((source) => !source.pendingAutoInvert));
         for (const source of pending) {
             const range = sourceLogRange(source);
-            if (!range) continue;
+            if (!range) {
+                source.pendingAutoInvert = false;
+                continue;
+            }
+            // No reference chart (empty chart or every source is pending):
+            // keep the source's current orientation rather than flipping it.
+            if (!chart) {
+                source.pendingAutoInvert = false;
+                continue;
+            }
             source.pendingAutoInvert = false;
             const inverted = window.AutoInvert.shouldInvert(chart, range);
             if (inverted === source.inverted) continue;
