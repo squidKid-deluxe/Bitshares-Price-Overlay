@@ -128,3 +128,18 @@ Search errors (ES down, malformed response) are shown via `#errorBanner` with a 
 - Keep contrast readable: headers use the full text color, not the faint color.
 - Gold (`--gold`) is the primary accent, used for the Plot button and focus rings. Do not use it for every border.
 - Inverted sources are blue (`--invert`), not gold. Gold stays with the primary accent and the amber scale warning, so an inverted source and a flagged source never look alike.
+
+## URL hash sharing
+
+The whole chart configuration is linkable via the URL hash (`#...`), which works with `file://` and never reloads the page. The format is compact key=value pairs:
+
+```
+#s=b1.3.0:1.3.4157:i0m0d0,f1.3.5650:i1m0d0&r=7d&st=candles&q=honest
+```
+
+- `s=` — sources, comma-separated. Each entry is `<kind><ids>:<flags>` where kind is `f` (feed), `p` (pool), or `b` (book), ids are the asset/pool id(s), and flags are `i`<inverted>`m`<muted>`d`<detail> (0/1). The display key is re-resolved from the id on restore.
+- `r=` — range: preset code (`24h`, `7d`, `30d`, `90d`, `1y`) or `custom:<startMs>,<endMs>`.
+- `st=` — plot style: `candles` or `lines` (omitted when default candles).
+- `q=` — current search query text.
+
+Changing any source, range, style, or search query rewrites the hash. Loading a URL with a hash restores the configuration once the asset index is ready. Malformed hashes are ignored.

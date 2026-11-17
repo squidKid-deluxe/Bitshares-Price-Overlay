@@ -249,6 +249,7 @@
             setTimeout(() => { banner.hidden = true; }, 5000);
         } finally {
             setLoading(false);
+            window.writeHash();
         }
     }, 500));
 
@@ -258,15 +259,16 @@
         searchClear.hidden = true;
         clearResults();
         searchLoading.hidden = true;
+        window.writeHash();
     });
 
     // Wire range presets. Preset changes replot automatically; custom ranges
     // leave the Plot button dirty until clicked.
     document.querySelectorAll("#rangePresets button[data-preset]").forEach((btn) => {
         btn.addEventListener("click", function () {
-            const days = { "24H": 1, "7D": 7, "30D": 30, "90D": 90, "1Y": 365 }[this.dataset.preset];
+            const days = { "24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365 }[this.dataset.preset.toLowerCase()];
             const now = Date.now();
-            window.setRange({ startMs: now - days * 86400 * 1000, endMs: now });
+            window.setRange({ startMs: now - days * 86400 * 1000, endMs: now }, this.dataset.preset.toLowerCase());
             document.querySelectorAll("#rangePresets button[data-preset]").forEach((b) => {
                 b.classList.toggle("active", b === this);
             });

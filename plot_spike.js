@@ -66,7 +66,7 @@
     const errorBanner = document.getElementById("errorBanner");
     const invertAllBtn = document.getElementById("invertAllBtn");
 
-    const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false, dirty: false, range: null };
+    const state = { style: "candles", sources: [], precisions: { "1.3.0": 5 }, loaded: false, dirty: false, range: null, rangePreset: null };
     let producerListCount = 0;
     let loadToken = 0;
     let loadController = null;
@@ -764,6 +764,7 @@
                 toggle.title = medianToggleTitle(source);
                 updateFeederCount(source);
                 render();
+                writeHash();
             });
 
             row.append(name, toggle);
@@ -886,6 +887,7 @@
             source.pendingAutoInvert = false;
             applyInvertState(source);
             render();
+            writeHash();
         });
 
         muteBtn.addEventListener("click", () => {
@@ -896,6 +898,7 @@
             muteBtn.title = source.muted ? "Show trace" : "Hide trace";
             muteBtn.innerHTML = source.muted ? EYE_OFF : EYE;
             render();
+            writeHash();
         });
 
         removeBtn.addEventListener("click", () => {
@@ -905,6 +908,7 @@
             publishSourceAssets();
             updateInvertAllButton();
             render();
+            writeHash();
         });
 
         if (detailBtn) {
@@ -915,6 +919,7 @@
                 if (!source.detailMode) source.medianMuted = false;
                 buildProducerList(source);
                 render();
+                writeHash();
             });
         }
 
@@ -922,10 +927,12 @@
         applyInvertState(source);
     }
 
-    function setRange(range) {
+    function setRange(range, preset) {
         state.range = range;
+        state.rangePreset = preset || null;
         state.dirty = true;
         document.getElementById("plotBtn").classList.add("dirty");
+        writeHash();
     }
 
     /*
@@ -957,6 +964,211 @@
             reloadTimer = null;
             load(false);
         }, 250);
+    }
+
+    /*
+     * URL hash sharing: serialize the current chart configuration into a
+     * compact key=value hash, and restore from one. Format:
+     *   #s=f1.3.5650:i1m0d1,p1.19.96:i0m0&r=7d&st=candles&q=btc
+     *   s= sources: kind letter (f=feed,p=pool,b=book) + id(s) + flags i/m/d
+     *   r= range: preset code (24h,7d,30d,90d,1y) or custom:<start>,<end>
+     *   st= style: candles or lines (omitted when default candles)
+     *   q= search query text
+     * Only user-added state is encoded; silent startup defaults are not
+     * written unless the user keeps them on screen.
+     */
+    let hashWriteLocked = false;
+
+    function sourceHashEntry(source) {
+        let kind, id;
+        if (source.type === "pools") {
+            kind = "p";
+            id = source.poolId;
+        } else if (source.type === "feeds") {
+            kind = "f";
+            id = source.assetId;
+        } else {
+            kind = "b";
+            id = `${source.assetA}:${source.assetB}`;
+        }
+        const flags =
+            `i${source.inverted ? 1 : 0}`
+            + `m${source.muted ? 1 : 0}`
+            + `d${source.detailMode ? 1 : 0}`;
+        return `${kind}${id}:${flags}`;
+    }
+
+    function parseFlags(flagsStr) {
+        const flags = { inverted: false, muted: false, detailMode: false };
+        for (const [, key, val] of flagsStr.matchAll(/([imd])([01])/g)) {
+            if (key === "i") flags.inverted = val === "1";
+            else if (key === "m") flags.muted = val === "1";
+            else if (key === "d") flags.detailMode = val === "1";
+        }
+        return flags;
+    }
+
+    function serializeHash() {
+        const parts = [];
+        const sources = state.sources.map(sourceHashEntry);
+        if (sources.length) parts.push(`s=${encodeURIComponent(sources.join(","))}`);
+
+        if (state.rangePreset) {
+            parts.push(`r=${state.rangePreset}`);
+        } else if (state.range) {
+            parts.push(`r=custom:${state.range.startMs},${state.range.endMs}`);
+        }
+
+        if (state.style !== "candles") parts.push(`st=${state.style}`);
+
+        const searchInput = document.getElementById("searchInput");
+        const query = searchInput ? searchInput.value.trim() : "";
+        if (query) parts.push(`q=${encodeURIComponent(query)}`);
+
+        return parts.length ? "#" + parts.join("&") : "";
+    }
+
+    function writeHash() {
+        if (hashWriteLocked) return;
+        const hash = serializeHash();
+        if (hash !== location.hash) {
+            if (hash) location.hash = hash;
+            else history.replaceState(null, "", location.pathname + location.search);
+        }
+    }
+
+    function restoreFromHash(hash) {
+        const queryString = hash.startsWith("#") ? hash.slice(1) : hash;
+        if (!queryString) return;
+
+        const params = new URLSearchParams(queryString);
+
+        const sourcesParam = params.get("s");
+        if (sourcesParam) {
+            const pools = window.AssetIndex.pools;
+            const assets = window.AssetIndex.assets;
+            for (const entry of sourcesParam.split(",")) {
+                if (!entry) continue;
+                const kind = entry.charAt(0);
+                const rest = entry.slice(1);
+                const lastColon = rest.lastIndexOf(":");
+                if (lastColon <= 0) continue;
+                const idsPart = rest.slice(0, lastColon);
+                const flags = parseFlags(rest.slice(lastColon + 1));
+
+                let descriptor;
+                if (kind === "p") {
+                    const pool = pools.get(idsPart);
+                    if (!pool) continue;
+                    const aAsset = assets.get(pool.a);
+                    const bAsset = assets.get(pool.b);
+                    if (!aAsset || !bAsset) continue;
+                    descriptor = {
+                        kind: "pools",
+                        dataType: "pool",
+                        poolId: idsPart,
+                        assetA: pool.a,
+                        assetB: pool.b,
+                        key: `${aAsset.symbol}:${bAsset.symbol}`,
+                    };
+                } else if (kind === "f") {
+                    const asset = assets.get(idsPart);
+                    if (!asset) continue;
+                    descriptor = {
+                        kind: "feeds",
+                        dataType: "feed",
+                        assetId: idsPart,
+                        key: asset.symbol,
+                    };
+                } else if (kind === "b") {
+                    const [assetA, assetB] = idsPart.split(":");
+                    const aAsset = assets.get(assetA);
+                    const bAsset = assets.get(assetB);
+                    if (!aAsset || !bAsset) continue;
+                    descriptor = {
+                        kind: "books",
+                        dataType: "fills",
+                        assetA,
+                        assetB,
+                        key: `${aAsset.symbol}:${bAsset.symbol}`,
+                    };
+                }
+                if (!descriptor) continue;
+                // Skip sources already on screen (matched by kind + ids, not
+                // display key, since books and pools can share a key) so
+                // restoring a hash never duplicates them.
+                const typeByKind = { f: "feeds", p: "pools", b: "books" };
+                const expectedType = typeByKind[kind];
+                const alreadyPresent = state.sources.some((s) =>
+                    s.type === expectedType &&
+                    ((descriptor.poolId && s.poolId === descriptor.poolId) ||
+                    (descriptor.assetId && s.assetId === descriptor.assetId) ||
+                    (descriptor.assetA && s.assetA === descriptor.assetA && s.assetB === descriptor.assetB))
+                );
+                if (alreadyPresent) continue;
+                descriptor.inverted = flags.inverted;
+                descriptor.muted = flags.muted;
+                descriptor.detailMode = flags.detailMode;
+                window.addSource(descriptor);
+            }
+        }
+
+        const rangeParam = params.get("r");
+        if (rangeParam) {
+            if (rangeParam.startsWith("custom:")) {
+                const rest = rangeParam.slice("custom:".length);
+                const comma = rest.indexOf(",");
+                if (comma > 0) {
+                    const startMs = Number(rest.slice(0, comma));
+                    const endMs = Number(rest.slice(comma + 1));
+                    if (
+                        Number.isFinite(startMs)
+                        && Number.isFinite(endMs)
+                        && endMs > startMs
+                    ) {
+                        window.setRange({ startMs, endMs });
+                        state.rangePreset = null;
+                        document
+                            .querySelectorAll("#rangePresets button[data-preset]")
+                            .forEach((b) => b.classList.remove("active"));
+                        window.scheduleReload();
+                    }
+                }
+            } else {
+                const days = { "24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365 }[rangeParam];
+                if (days) {
+                    const now = Date.now();
+                    window.setRange(
+                        { startMs: now - days * 86400 * 1000, endMs: now },
+                        rangeParam
+                    );
+                    document
+                        .querySelectorAll("#rangePresets button[data-preset]")
+                        .forEach((b) => {
+                            b.classList.toggle(
+                                "active",
+                                b.dataset.preset.toLowerCase() === rangeParam
+                            );
+                        });
+                    window.scheduleReload();
+                }
+            }
+        }
+
+        const styleParam = params.get("st");
+        if (styleParam && styleParam !== "candles") {
+            const btn = document.querySelector(`.plot-modes [data-style="${styleParam}"]`);
+            if (btn) btn.click();
+        }
+
+        const queryParam = params.get("q");
+        if (queryParam) {
+            const searchInput = document.getElementById("searchInput");
+            if (searchInput) {
+                searchInput.value = queryParam;
+                searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+        }
     }
 
     function addSource(descriptor, silent) {
@@ -1105,6 +1317,7 @@
             state.dirty = true;
             document.getElementById("plotBtn").classList.add("dirty");
             scheduleReload();
+            writeHash();
         }
 
         bindRow(source, row);
@@ -1257,7 +1470,12 @@
         { kind: "pools", key: "BTS:XBTSX.BTC", dataType: "pool", poolId: "1.19.58", assetA: "1.3.0", assetB: "1.3.4157" },
     ];
 
-    defaultSources.forEach((descriptor) => addSource(descriptor, true));
+    // Don't add silent defaults when a hash already specifies sources —
+    // those are restored from the URL instead.
+    const hashSources = location.hash.includes("s=");
+    defaultSources.forEach((descriptor) => {
+        if (!hashSources) addSource(descriptor, true);
+    });
 
     document.querySelectorAll(".plot-modes [data-style]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -1266,6 +1484,7 @@
                 other.classList.toggle("active", other === button);
             });
             render();
+            writeHash();
         });
     });
 
@@ -1282,16 +1501,51 @@
             applyInvertState(source);
         }
         render();
+        writeHash();
     });
 
     window.addEventListener("resize", () => {
         if (state.sources.length) Plotly.Plots.resize(plotArea);
     });
 
-    load(false);
+    // Don't fetch for default sources when a URL hash will restore them.
+    if (!hashSources) load(false);
 
     window.addSource = addSource;
     window.setRange = setRange;
     window.scheduleReload = scheduleReload;
     window.loadSources = load;
+    window.serializeHash = serializeHash;
+    window.restoreFromHash = restoreFromHash;
+    window.writeHash = writeHash;
+
+    /*
+     * Restore a saved configuration from the URL hash once the asset index is
+     * ready, so pool/asset lookups can resolve symbols. Hash changes while the
+     * page is open replay the same restoration.
+     */
+    async function applyHashOnReady() {
+        const ready = await window.AssetIndex.ready();
+        if (!ready.ok) return;
+        hashWriteLocked = true;
+        try {
+            restoreFromHash(location.hash);
+        } finally {
+            hashWriteLocked = false;
+        }
+    }
+    applyHashOnReady();
+
+    window.addEventListener("hashchange", () => {
+        hashWriteLocked = true;
+        try {
+            restoreFromHash(location.hash);
+        } finally {
+            hashWriteLocked = false;
+        }
+    });
+
+    window.addEventListener("resize", () => {
+        if (state.sources.length) Plotly.Plots.resize(plotArea);
+    });
 })();
