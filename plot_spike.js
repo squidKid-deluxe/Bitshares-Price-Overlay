@@ -33,6 +33,7 @@
     let producerListCount = 0;
     let loadToken = 0;
     let loadController = null;
+    let reloadTimer = null;
 
     // Lazy singleton RPC pool for resolving producer account names.
     let rpcPool = null;
@@ -702,6 +703,18 @@
         window.Search.setSourceAssets(ids);
     }
 
+    /*
+     * Batch rapid adds into one refetch. load() bumps its token, so the last
+     * add wins and earlier fetches are discarded without stacking requests.
+     */
+    function scheduleReload() {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(() => {
+            reloadTimer = null;
+            load(false);
+        }, 250);
+    }
+
     function addSource(descriptor, silent) {
         const { kind, key, dataType, assetA, assetB, poolId, assetId, muted: mutedInitially, inverted: invertedInitially } = descriptor;
         const type = kind === "books" ? "books" : kind === "feeds" ? "feeds" : "pools";
@@ -819,6 +832,7 @@
         if (!silent) {
             state.dirty = true;
             document.getElementById("plotBtn").classList.add("dirty");
+            scheduleReload();
         }
 
         bindRow(source, row);
