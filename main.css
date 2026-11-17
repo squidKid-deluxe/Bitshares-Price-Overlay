@@ -878,7 +878,7 @@ button {
 /* Namespace part of a token (HONEST. in HONEST.BTC): smaller and dimmer grey. */
 .token-ns {
     font-size: 0.82em;
-    opacity: 0.45;
+    opacity: 0.7;
 }
 
 /* Amber triangle when a source plots decades away from the rest of the chart */
