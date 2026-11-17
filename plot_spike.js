@@ -661,6 +661,7 @@
             state.sources = state.sources.filter((item) => item !== source);
             if (source.producersEl) source.producersEl.remove();
             row.remove();
+            publishSourceAssets();
             render();
         });
 
@@ -680,6 +681,25 @@
         state.range = range;
         state.dirty = true;
         document.getElementById("plotBtn").classList.add("dirty");
+    }
+
+    /*
+     * Tell the search which assets are already on the chart so pools with a
+     * similar base can rank first. Feeds are BTS-quoted, so they add BTS too.
+     */
+    function publishSourceAssets() {
+        if (!window.Search || !window.Search.setSourceAssets) return;
+        const ids = [];
+        for (const source of state.sources) {
+            if (source.type === "feeds") {
+                if (source.assetId) ids.push(source.assetId);
+                ids.push("1.3.0");
+            } else {
+                if (source.assetA) ids.push(source.assetA);
+                if (source.assetB) ids.push(source.assetB);
+            }
+        }
+        window.Search.setSourceAssets(ids);
     }
 
     function addSource(descriptor, silent) {
@@ -795,6 +815,7 @@
         };
 
         state.sources.push(source);
+        publishSourceAssets();
         if (!silent) {
             state.dirty = true;
             document.getElementById("plotBtn").classList.add("dirty");

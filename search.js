@@ -12,6 +12,12 @@ if (typeof window === "undefined") {
 
 const POOL_ID = /^1\.19\.\d+$/;
 
+let sourceAssets = [];
+
+function setSourceAssets(ids) {
+    sourceAssets = Array.isArray(ids) ? ids.slice() : [];
+}
+
 function index() {
     return typeof window !== "undefined" ? window.AssetIndex : global.AssetIndex;
 }
@@ -96,6 +102,7 @@ function matchTier(parts, entry) {
 
 function ranked(entries, queryLength) {
     return entries.sort((left, right) => {
+        if ((left.score || 0) !== (right.score || 0)) return (right.score || 0) - (left.score || 0);
         if (left.tier !== right.tier) return left.tier - right.tier;
         const leftGap = Math.abs(queryLength - left.text.length);
         const rightGap = Math.abs(queryLength - right.text.length);
@@ -169,6 +176,27 @@ function poolResult(poolId, pool) {
     });
 }
 
+/*
+ * Pools whose base is already in the sources rank above the rest: an exact
+ * source asset (score 2), then a base that shares a symbol word with one
+ * (score 1). A feed's quote is BTS, so the app adds 1.3.0 for feed sources.
+ */
+function sourceContext() {
+    const ids = new Set(sourceAssets);
+    const words = new Set();
+    for (const id of ids) {
+        const asset = index().assets.get(id);
+        if (asset) for (const word of wordsOf(asset.symbol)) words.add(word);
+    }
+    return { ids, words };
+}
+
+function baseScore(pool, context) {
+    if (context.ids.has(pool.a)) return 2;
+    if (wordsOf(symbolOf(pool.a)).some((word) => context.words.has(word))) return 1;
+    return 0;
+}
+
 function searchForPool(term) {
     const trimmed = term.trim();
     if (POOL_ID.test(trimmed)) {
@@ -177,6 +205,7 @@ function searchForPool(term) {
     }
     const parts = queryParts(trimmed);
     if (!parts.length) return [];
+    const context = sourceContext();
     const entries = [];
     for (const [poolId, pool] of index().pools) {
         const text = poolText(poolId, pool);
@@ -190,6 +219,7 @@ function searchForPool(term) {
         entries.push({
             text,
             tier: matchTier(parts, entry),
+            score: baseScore(pool, context),
             result: poolResult(poolId, pool),
         });
     }
@@ -210,6 +240,7 @@ function searchAll(term) {
 
 if (typeof window !== "undefined") {
     window.Search = {
+        setSourceAssets,
         resolveSymbol,
         resolveSymbolById,
         searchForBook,
@@ -220,6 +251,7 @@ if (typeof window !== "undefined") {
 }
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+        setSourceAssets,
         resolveSymbol,
         resolveSymbolById,
         searchForBook,
