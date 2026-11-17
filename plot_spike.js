@@ -197,6 +197,56 @@
         return OverlayData.medianSeries(producers, source.data.grid);
     }
 
+    /*
+     * A source's own scale, as the median of its plotted prices in log10.
+     * rawScaledValues is in natural orientation, so inverting negates it.
+     */
+    function sourceLogMedian(source) {
+        const values = rawScaledValues(source).filter((value) => Number.isFinite(value) && value > 0);
+        if (!values.length) return null;
+        const median = OverlayData.median(values.map((value) => Math.log10(value)));
+        return source.inverted ? -median : median;
+    }
+
+    // Warn when a source sits this many decades away from the rest of the
+    // chart. That much gap usually means a different pair or a misquoted one.
+    const SCALE_WARNING_DECADES = 2;
+
+    function updateScaleWarnings() {
+        const medians = new Map();
+        for (const source of state.sources) {
+            const median = sourceLogMedian(source);
+            if (median !== null) medians.set(source, median);
+        }
+
+        for (const source of state.sources) {
+            const own = medians.get(source);
+            const others = [];
+            if (own !== undefined) {
+                for (const [other, median] of medians) {
+                    if (other !== source && !other.muted) others.push(median);
+                }
+            }
+            const reference = others.length ? OverlayData.median(others) : null;
+            const orders = reference === null ? 0 : Math.abs(own - reference);
+            // A muted source is not on the chart, so its scale does not
+            // matter until it is shown again.
+            source.scaleWarning = source.muted || orders <= SCALE_WARNING_DECADES ? null : orders;
+            applyScaleWarning(source);
+        }
+    }
+
+    function applyScaleWarning(source) {
+        if (!source.warningEl) return;
+        const orders = source.scaleWarning;
+        source.warningEl.hidden = !orders;
+        if (orders) {
+            source.warningEl.title = `Price scale is about ${orders.toFixed(1)} orders of magnitude off from the other visible sources`;
+        } else {
+            source.warningEl.removeAttribute("title");
+        }
+    }
+
     function pointsFor(source) {
         const points = feedPoints(source);
         if (!points.length) return [];
@@ -434,6 +484,7 @@
         plotArea.hidden = count === 0 || noData;
         if (count === 0) return;
 
+        updateScaleWarnings();
         const traces = buildTraces();
 
         Plotly.react(plotArea, traces, {
@@ -906,6 +957,12 @@
         keySpan.className = "source-key";
         keySpan.textContent = displayKey;
 
+        const warningSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+        const warningEl = document.createElement("span");
+        warningEl.className = "scale-warning";
+        warningEl.hidden = true;
+        warningEl.innerHTML = warningSvg;
+
         const actions = document.createElement("span");
         actions.className = "source-actions";
 
@@ -947,6 +1004,7 @@
 
         row.appendChild(icon);
         row.appendChild(keySpan);
+        row.appendChild(warningEl);
         row.appendChild(actions);
 
         const sourceList = document.getElementById("sourcesBar").querySelector(".source-list");
@@ -963,6 +1021,7 @@
 
         const source = {
             row,
+            warningEl,
             type,
             kind: dataType,
             key: displayKey,

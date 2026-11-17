@@ -831,6 +831,25 @@ button {
     font-weight: 550;
 }
 
+/* Amber triangle when a source plots decades away from the rest of the chart */
+.scale-warning {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--gold);
+}
+
+.scale-warning[hidden] {
+    display: none;
+}
+
+.scale-warning svg {
+    width: 14px;
+    height: 14px;
+}
+
 /* Feeder count on feed rows: plain number, only shown when useful */
 .feeder-count {
     flex: none;
