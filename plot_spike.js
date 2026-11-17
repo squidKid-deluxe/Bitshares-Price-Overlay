@@ -926,11 +926,13 @@
         })();
 
         // Duplicate detection: if an existing source has the same resolved key,
-        // disambiguate by appending the pool id (or asset id for books/feeds).
+        // disambiguate by appending the pool number (or asset id for books/feeds).
         let displayKey = key;
         const existingKey = state.sources.some((s) => s.key === key);
         if (existingKey) {
-            const suffix = poolId ? ` (${poolId})` : ` (${assetId || assetA || assetB})`;
+            const suffix = poolId
+                ? ` (${Number(poolId.split(".").pop())})`
+                : ` (${assetId || assetA || assetB})`;
             displayKey = `${key}${suffix}`;
         }
 

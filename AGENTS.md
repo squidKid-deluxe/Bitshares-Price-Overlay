@@ -94,15 +94,15 @@ Each row in the right sidebar shows, in order: a source-type icon, the source ke
 
 ## Pool source display rule
 
-Pool rows always render in `base:quote` form (asset A : asset B), even when the user entered a pool ID. For example, entering `1.19.58` must display as `BTS:HONEST`, not `1.19.58`.
+Pool rows always render in `base:quote` form (asset A : asset B), even when the user entered a pool ID. For example, entering `1.19.66` must display as `BTS:HONEST.BTC`, not `1.19.66`.
 
-If two chosen pools would render the same `base:quote` (for example, two separate pools for the same pair, one entered as an ID and one by pair), disambiguate by appending the pool ID in parentheses:
+If two chosen pools would render the same `base:quote` (for example, two separate pools for the same pair, one entered as an ID and one by pair), disambiguate by appending the last number of the pool ID in parentheses:
 
 ```
-base:quote (1.19.58)
+base:quote (58)
 ```
 
-Only add the `(id)` suffix when needed to distinguish duplicates; a unique pair stays clean as `base:quote`.
+Only add the `(number)` suffix when needed to distinguish duplicates; a unique pair stays clean as `base:quote`. The suffix matches the number the search results already show, so `1.19.58` appears as `(58)`, not `(1.19.58)`.
 
 The left sidebar search implements this: searching Books/Feeds/Pools reads the local index (built on load, 500ms debounced keystroke) synchronously, and clicking a result adds a row via `addSource()`. Non-silent adds schedule one reload 250 ms later, so the new source is fetched and drawn without pressing Plot; the search text and result lists stay in place so several sources can be added in a row. Range presets and Custom From/To set `state.range`; clicking Plot clears dirty and calls `load(true)`.
 
