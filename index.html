@@ -63,25 +63,31 @@
                     <span class="search-loading-text">Searching…</span>
                 </div>
                 <div id="searchResults" class="search-results-grid">
-                    <div class="result-box" id="boxBooks">
-                        <div class="result-box-header" style="--type-color: #6fb1ff;">
+                    <div class="result-box" id="boxBooks" data-open="true">
+                        <button class="result-box-header" type="button" style="--type-color: #6fb1ff;" aria-expanded="true" aria-controls="boxBooksItems">
                             <span class="result-box-label">Books</span>
+                        </button>
+                        <div class="result-box-clip">
+                            <div class="result-box-items" id="boxBooksItems"></div>
                         </div>
-                        <div class="result-box-items" id="boxBooksItems"></div>
                         <div class="result-box-empty" id="boxBooksEmpty" hidden>No results</div>
                     </div>
-                    <div class="result-box" id="boxFeeds">
-                        <div class="result-box-header" style="--type-color: #38c793;">
+                    <div class="result-box" id="boxFeeds" data-open="false">
+                        <button class="result-box-header" type="button" style="--type-color: #38c793;" aria-expanded="false" aria-controls="boxFeedsItems">
                             <span class="result-box-label">Feeds</span>
+                        </button>
+                        <div class="result-box-clip">
+                            <div class="result-box-items" id="boxFeedsItems"></div>
                         </div>
-                        <div class="result-box-items" id="boxFeedsItems"></div>
                         <div class="result-box-empty" id="boxFeedsEmpty" hidden>No results</div>
                     </div>
-                    <div class="result-box" id="boxPools">
-                        <div class="result-box-header" style="--type-color: #c79bff;">
+                    <div class="result-box" id="boxPools" data-open="false">
+                        <button class="result-box-header" type="button" style="--type-color: #c79bff;" aria-expanded="false" aria-controls="boxPoolsItems">
                             <span class="result-box-label">Pools</span>
+                        </button>
+                        <div class="result-box-clip">
+                            <div class="result-box-items" id="boxPoolsItems"></div>
                         </div>
-                        <div class="result-box-items" id="boxPoolsItems"></div>
                         <div class="result-box-empty" id="boxPoolsEmpty" hidden>No results</div>
                     </div>
                 </div>
@@ -143,6 +149,30 @@
     const searchInput = document.getElementById("searchInput");
     const searchClear = document.getElementById("searchClear");
     const searchLoading = document.getElementById("searchLoading");
+
+    /*
+     * The three result sections behave like a radio group: exactly one is
+     * unfolded, and clicking a header folds the current one and unfolds the
+     * clicked one. Clicking the open header is a no-op.
+     */
+    const resultBoxes = ["boxBooks", "boxFeeds", "boxPools"].map(function (id) {
+        return document.getElementById(id);
+    });
+
+    function openResultBox(id) {
+        for (const box of resultBoxes) {
+            const open = box.id === id;
+            box.dataset.open = String(open);
+            box.querySelector(".result-box-header").setAttribute("aria-expanded", String(open));
+        }
+    }
+
+    resultBoxes.forEach(function (box) {
+        box.querySelector(".result-box-header").addEventListener("click", function () {
+            openResultBox(box.id);
+        });
+    });
+    openResultBox("boxBooks");
 
     // Debounce helper.
     function debounce(fn, ms) {

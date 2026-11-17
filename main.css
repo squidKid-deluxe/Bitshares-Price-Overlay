@@ -310,27 +310,70 @@ button {
     display: flex;
     align-items: center;
     gap: 8px;
+    width: 100%;
     padding: 6px 10px;
+    border: 0;
+    border-left: 4px solid var(--type-color, var(--muted));
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.08em;
+    text-align: left;
     text-transform: uppercase;
     color: var(--type-color, var(--text));
-    border-left: 4px solid var(--type-color, var(--muted));
-    border-bottom: 1px solid var(--line);
     background: rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+}
+
+.result-box-header:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.result-box-header:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+}
+
+/* Chevron marks the one unfolded section, like a radio group. */
+.result-box-header::after {
+    content: "▾";
+    font-size: 10px;
+    opacity: 0.75;
+    transition: transform 180ms ease;
+}
+
+.result-box[data-open="false"] .result-box-header::after {
+    transform: rotate(-90deg);
 }
 
 .result-box-label {
     flex: 1;
 }
 
+/* Grid-row animation: unfolds to the content height without measuring it. */
+.result-box-clip {
+    display: grid;
+    grid-template-rows: 1fr;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    transition: grid-template-rows 180ms ease;
+}
+
+.result-box[data-open="false"] .result-box-clip {
+    grid-template-rows: 0fr;
+}
+
 .result-box-items {
-    flex: 1;
     min-height: 0;
     max-height: 150px;
     overflow-y: auto;
     padding: 4px 0;
+}
+
+.result-box[data-open="false"] .result-box-empty {
+    display: none;
 }
 
 .result-box-items .search-result {
@@ -1033,17 +1076,23 @@ button {
     }
 
     .result-box {
-        flex: 1 1 0;
-        min-height: 84px;
+        flex: 0 0 auto;
+        transition: flex-grow 180ms ease;
+    }
+
+    .result-box[data-open="true"] {
+        flex: 1 1 auto;
     }
 
     .result-box-header {
         flex: none;
     }
 
-    .result-box-items {
+    .result-box-clip {
         flex: 1 1 0;
-        min-height: 0;
+    }
+
+    .result-box-items {
         max-height: none;
     }
 }
