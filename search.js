@@ -11,6 +11,7 @@ if (typeof window === "undefined") {
 }
 
 const POOL_ID = /^1\.19\.\d+$/;
+const LOG_RANKING = false; // the dev branch turns this on
 
 let sourceAssets = [];
 
@@ -118,7 +119,7 @@ function ranked(entries, queryLength) {
  * Logged for browser debugging so a surprising order can be explained.
  */
 function logRanking(kind, term, queryLength, entries, sources) {
-    if (typeof window === "undefined" || typeof console === "undefined") return;
+    if (!LOG_RANKING || typeof window === "undefined" || typeof console === "undefined") return;
     const payload = {
         kind,
         query: term,
