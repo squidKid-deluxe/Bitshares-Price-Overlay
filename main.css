@@ -924,6 +924,16 @@ button {
     background: #16202c;
 }
 
+.producer-row.median {
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--line);
+}
+
+.producer-row.median .producer-name {
+    color: var(--text);
+    font-weight: 600;
+}
+
 .producer-name {
     flex: 1 1 auto;
     min-width: 0;

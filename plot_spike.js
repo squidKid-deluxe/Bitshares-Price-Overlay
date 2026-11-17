@@ -183,11 +183,18 @@
         });
     }
 
+    /*
+     * The median is a property of the feed, not of the current view, so it is
+     * built from every producer that published in range. Hiding a producer
+     * removes its own line from the detail view but leaves the median where it
+     * was, which keeps the aggregate comparable while individual feeders are
+     * being inspected.
+     */
     function feedPoints(source) {
         if (!source.data || !source.data.grid) return [];
-        const active = source.producers.filter((producer) => !producer.muted && producer.samples.length);
-        if (!active.length) return [];
-        return OverlayData.medianSeries(active, source.data.grid);
+        const producers = source.producers.filter((producer) => producer.samples.length);
+        if (!producers.length) return [];
+        return OverlayData.medianSeries(producers, source.data.grid);
     }
 
     function pointsFor(source) {
@@ -326,7 +333,7 @@
                 x: points.map((point) => new Date(point.t)),
                 y,
                 name: source.key,
-                visible: !source.muted && y.some(Number.isFinite),
+                visible: !source.muted && !source.medianMuted && y.some(Number.isFinite),
                 connectgaps: true,
                 line: { color: source.color, width: 2 },
                 hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
@@ -405,7 +412,7 @@
             x: medianPoints.map((point) => new Date(point.t)),
             y: medianPoints.map((point) => point.price),
             name: `${source.key} — median`,
-            visible: !source.muted && medianPoints.some((point) => Number.isFinite(point.price)),
+            visible: !source.muted && !source.medianMuted && medianPoints.some((point) => Number.isFinite(point.price)),
             connectgaps: true,
             line: { color: "#ffffff", width: 2 },
             hovertemplate: `${source.key} — median<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
@@ -606,15 +613,53 @@
             source.feederCount.title = "No price feeders in this range";
             return;
         }
-        source.feederCount.textContent = active === total ? String(total) : `${active}/${total}`;
-        source.feederCount.classList.toggle("empty", active === 0);
-        source.feederCount.title = `${active} of ${total} price feeders active`;
+        // The median counts as one virtual line above the producers.
+        const lines = total + 1;
+        const activeLines = active + (source.medianMuted ? 0 : 1);
+        source.feederCount.textContent = activeLines === lines ? String(lines) : `${activeLines}/${lines}`;
+        source.feederCount.classList.toggle("empty", activeLines === 0);
+        source.feederCount.title = `${activeLines} of ${lines} feeder lines active`;
     }
 
     function buildProducerList(source) {
         const list = source.producersEl;
         if (!list) return;
         list.innerHTML = "";
+
+        // Virtual row for the aggregate line. The median is drawn above the
+        // producers and is hidden independently of their mutes.
+        if (source.producers.length) {
+            const row = document.createElement("div");
+            row.className = "producer-row median";
+            if (source.medianMuted) row.classList.add("muted");
+
+            const name = document.createElement("span");
+            name.className = "producer-name";
+            name.textContent = "Median";
+            name.title = "Median of all feeders";
+
+            const toggle = document.createElement("button");
+            toggle.className = "producer-toggle";
+            toggle.type = "button";
+            toggle.setAttribute("aria-pressed", String(source.medianMuted));
+            toggle.classList.toggle("active", source.medianMuted);
+            toggle.innerHTML = source.medianMuted ? EYE_OFF : EYE;
+            toggle.title = source.medianMuted ? "Show median" : "Hide median";
+
+            toggle.addEventListener("click", () => {
+                source.medianMuted = !source.medianMuted;
+                row.classList.toggle("muted", source.medianMuted);
+                toggle.classList.toggle("active", source.medianMuted);
+                toggle.setAttribute("aria-pressed", String(source.medianMuted));
+                toggle.innerHTML = source.medianMuted ? EYE_OFF : EYE;
+                toggle.title = source.medianMuted ? "Show median" : "Hide median";
+                updateFeederCount(source);
+                render();
+            });
+
+            row.append(name, toggle);
+            list.append(row);
+        }
 
         for (const producer of source.producers) {
             const row = document.createElement("div");
@@ -915,6 +960,7 @@
             inverted: invertedInitially === true,
             muted: mutedInitially || false,
             detailMode: false,
+            medianMuted: false,
             color,
             data: null,
             producers: [],
