@@ -343,13 +343,13 @@ button {
     flex: 1;
 }
 
-/* Only the active tabpanel is visible; others are hidden via [hidden]. */
+/* Only the active tabpanel is visible. */
 .tabpanel {
-    min-height: 0;
+    display: none;
 }
 
-.tabpanel.hidden {
-    display: none;
+.tabpanel.active {
+    display: flex;
 }
 
 .result-box-items {
@@ -1094,8 +1094,8 @@ button {
         overflow: auto;
     }
 
-    .tabpanel.hidden {
-        display: none;
+    .tabpanel.active {
+        display: flex;
     }
 
     .result-box-items {

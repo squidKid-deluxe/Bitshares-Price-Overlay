@@ -74,15 +74,15 @@
                             <span class="tab-label">Pools</span>
                         </button>
                     </div>
-                    <div class="tabpanel" id="boxBooksPanel">
+                    <div class="tabpanel active" id="boxBooksPanel">
                         <div class="result-box-items" id="boxBooksItems"></div>
                         <div class="result-box-empty" id="boxBooksEmpty" hidden>No results</div>
                     </div>
-                    <div class="tabpanel hidden" id="boxFeedsPanel">
+                    <div class="tabpanel" id="boxFeedsPanel">
                         <div class="result-box-items" id="boxFeedsItems"></div>
                         <div class="result-box-empty" id="boxFeedsEmpty" hidden>No results</div>
                     </div>
-                    <div class="tabpanel hidden" id="boxPoolsPanel">
+                    <div class="tabpanel" id="boxPoolsPanel">
                         <div class="result-box-items" id="boxPoolsItems"></div>
                         <div class="result-box-empty" id="boxPoolsEmpty" hidden>No results</div>
                     </div>
@@ -165,8 +165,7 @@
         }
         for (const panel of tabPanels) {
             const active = panel.id === targetId + "Panel";
-            if (active) panel.removeAttribute("hidden");
-            else panel.setAttribute("hidden", "");
+            panel.classList.toggle("active", active);
         }
     }
 
