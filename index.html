@@ -182,9 +182,6 @@
             item.style.borderLeft = `3px solid ${typeColor}`;
             item.addEventListener("click", function () {
                 window.addSource(result.descriptor);
-                clearResults();
-                searchInput.value = "";
-                searchClear.hidden = true;
             });
             container.appendChild(item);
         }
