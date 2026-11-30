@@ -47,7 +47,8 @@ function resolveSymbolById(id) {
 }
 
 function wordsOf(text) {
-    return String(text).toLowerCase().split(/[:.]+/).filter((word) => word !== "");
+    const t = String(text).toLowerCase();
+    return t ? [t] : [];
 }
 
 /*
@@ -100,6 +101,7 @@ function matchTier(parts, entry) {
 function ranked(entries, queryLength) {
     return entries.sort((left, right) => {
         if ((left.score || 0) !== (right.score || 0)) return (right.score || 0) - (left.score || 0);
+        if ((left.hasPool || 0) !== (right.hasPool || 0)) return (right.hasPool || 0) - (left.hasPool || 0);
         if (left.tier !== right.tier) return left.tier - right.tier;
         const leftGap = Math.abs(queryLength - left.text.length);
         const rightGap = Math.abs(queryLength - right.text.length);
@@ -110,9 +112,10 @@ function ranked(entries, queryLength) {
 
 /*
  * Sort keys, in order: score (2 exact source asset, 1 shared symbol word,
- * 0 none), tier (0 whole word, 1 word prefix, 2 inside a word), the gap
- * between the query length and the result length, then the result text.
- * Logged for browser debugging so a surprising order can be explained.
+ * 0 none), hasPool (a liquidity pool exists for the pair), tier (0 whole word,
+ * 1 word prefix, 2 inside a word), the gap between the query length and the
+ * result length, then the result text. Logged for browser debugging so a
+ * surprising order can be explained.
  */
 function logRanking(kind, term, queryLength, entries, sources) {
     if (!LOG_RANKING || typeof window === "undefined" || typeof console === "undefined") return;
@@ -141,6 +144,14 @@ function searchForBook(term) {
     if (!parts.length) return [];
 
     const context = sourceContext();
+
+    // Canonical pool pairs (asset id set) so a book can be matched to a pool
+    // regardless of which side is pool.a vs pool.b.
+    const poolPairs = new Set();
+    for (const pool of index().pools.values()) {
+        const a = pool.a, b = pool.b;
+        poolPairs.add(a < b ? `${a}:${b}` : `${b}:${a}`);
+    }
 
     // For each asset, record which query parts it matches.
     const matchingIds = new Set();
@@ -202,10 +213,13 @@ function searchForBook(term) {
                 || wordsOf(index().assets.get(secondId).symbol).some((word) => context.words.has(word))
             ) score = 0;
 
+            const hasPool = poolPairs.has(canonicalKey);
+
             entries.push({
                 text,
                 tier: matchTier(parts, { text, words, assetIds: [baseId, quoteId] }),
                 score,
+                hasPool,
                 result: searchResult(key, "books", {
                     kind: "books",
                     dataType: "fills",

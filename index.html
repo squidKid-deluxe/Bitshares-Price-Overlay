@@ -37,9 +37,17 @@
                     <button id="customRangeBtn" type="button" class="ghost" aria-expanded="false" aria-controls="customRangePopover">Custom</button>
                     <div id="customRangePopover" class="popover custom-popover" hidden>
                         <label for="rangeFrom">From</label>
-                        <input id="rangeFrom" type="datetime-local">
+                        <div class="date-row">
+                            <select id="rangeFromYear"></select>
+                            <select id="rangeFromMonth"></select>
+                            <select id="rangeFromDay"></select>
+                        </div>
                         <label for="rangeTo">To</label>
-                        <input id="rangeTo" type="datetime-local">
+                        <div class="date-row">
+                            <select id="rangeToYear"></select>
+                            <select id="rangeToMonth"></select>
+                            <select id="rangeToDay"></select>
+                        </div>
                         <div id="rangeError" class="range-error" role="alert"></div>
                         <div class="popover-actions">
                             <button id="cancelRange" type="button" class="ghost">Cancel</button>
@@ -86,6 +94,9 @@
                         <div class="result-box-items" id="boxPoolsItems"></div>
                         <div class="result-box-empty" id="boxPoolsEmpty" hidden>No results</div>
                     </div>
+                </div>
+                <div id="searchProgressBar" class="search-progress-bar" hidden>
+                    <div id="searchProgressLine"></div>
                 </div>
             </div>
         </aside>
@@ -145,6 +156,13 @@
     const searchInput = document.getElementById("searchInput");
     const searchClear = document.getElementById("searchClear");
     const searchLoading = document.getElementById("searchLoading");
+    const searchProgressBar = document.getElementById("searchProgressBar");
+    const searchProgressLine = document.getElementById("searchProgressLine");
+
+    // Guard against restoreFromHash re-dispatching an input event with the
+    // same term we just searched, which would re-run the search and cause a
+    // loading-bar flicker.
+    let lastSearchedValue = "";
 
     /*
      * The three result sections behave like tabs: exactly one panel is
@@ -168,13 +186,16 @@
             panel.classList.toggle("active", active);
         }
     }
+    window.openTab = openTab;
 
     tabButtons.forEach(function (btn) {
         btn.addEventListener("click", function () {
             openTab(btn.dataset.target);
+            window.writeHash();
         });
     });
     openTab("boxBooks");
+    if (window.applySearchTab) window.applySearchTab();
 
     // Debounce helper.
     function debounce(fn, ms) {
@@ -189,8 +210,40 @@
         };
     }
 
-    function setLoading(loading) {
-        searchLoading.hidden = !loading;
+    // Custom date picker: year / month / day selects.
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const yearMin = currentYear - 10;
+    const yearMax = currentYear + 1;
+
+    function setDateSelects(yId, mId, dId, date) {
+        document.getElementById(yId).value = date.getFullYear();
+        document.getElementById(mId).value = String(date.getMonth() + 1).padStart(2, "0");
+        document.getElementById(dId).value = String(date.getDate()).padStart(2, "0");
+    }
+
+    function populateDateSelects() {
+        const yearOpts = [];
+        for (let y = yearMin; y <= yearMax; y += 1) yearOpts.push(`<option value="${y}">${y}</option>`);
+        const monthOpts = [];
+        for (let m = 1; m <= 12; m += 1) monthOpts.push(`<option value="${String(m).padStart(2, '0')}">${m}</option>`);
+        const dayOpts = [];
+        for (let d = 1; d <= 31; d += 1) dayOpts.push(`<option value="${String(d).padStart(2, '0')}">${d}</option>`);
+        for (const id of ["rangeFromYear", "rangeToYear"]) {
+            document.getElementById(id).innerHTML = yearOpts.join("");
+        }
+        for (const id of ["rangeFromMonth", "rangeToMonth"]) {
+            document.getElementById(id).innerHTML = monthOpts.join("");
+        }
+        for (const id of ["rangeFromDay", "rangeToDay"]) {
+            document.getElementById(id).innerHTML = dayOpts.join("");
+        }
+        // Default From to 7 days ago and To to today.
+        const from = new Date(now);
+        from.setDate(now.getDate() - 7);
+        const to = new Date(now);
+        setDateSelects("rangeFromYear", "rangeFromMonth", "rangeFromDay", from);
+        setDateSelects("rangeToYear", "rangeToMonth", "rangeToDay", to);
     }
 
     function clearResults() {
@@ -232,13 +285,19 @@
     // Wire single search input.
     searchInput.addEventListener("input", debounce(async function () {
         const term = this.value.trim();
+        if (term === lastSearchedValue) return;
+        lastSearchedValue = term;
         searchClear.hidden = !term;
         if (!term) {
             clearResults();
             searchLoading.hidden = true;
+            searchProgressBar.hidden = true;
+            searchProgressLine.style.width = "0%";
             return;
         }
-        setLoading(true);
+        searchLoading.hidden = true;
+        searchProgressBar.hidden = false;
+        searchProgressLine.style.width = "35%";
         try {
             const ready = await window.AssetIndex.ready();
             if (!ready.ok) throw new Error(ready.error ? ready.error.message : "index unavailable");
@@ -250,7 +309,11 @@
             banner.hidden = false;
             setTimeout(() => { banner.hidden = true; }, 5000);
         } finally {
-            setLoading(false);
+            searchProgressLine.style.width = "100%";
+            setTimeout(() => {
+                searchProgressBar.hidden = true;
+                searchProgressLine.style.width = "0%";
+            }, 300);
             window.writeHash();
         }
     }, 500));
@@ -261,11 +324,12 @@
         searchClear.hidden = true;
         clearResults();
         searchLoading.hidden = true;
+        searchProgressBar.hidden = true;
+        searchProgressLine.style.width = "0%";
         window.writeHash();
     });
 
-    // Wire range presets. Preset changes replot automatically; custom ranges
-    // leave the Plot button dirty until clicked.
+    // Wire range presets. Preset changes replot automatically.
     document.querySelectorAll("#rangePresets button[data-preset]").forEach((btn) => {
         btn.addEventListener("click", function () {
             const days = { "24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365 }[this.dataset.preset.toLowerCase()];
@@ -280,17 +344,22 @@
 
     // Wire Custom Apply.
     document.getElementById("applyRange").addEventListener("click", () => {
-        const from = document.getElementById("rangeFrom").value;
-        const to = document.getElementById("rangeTo").value;
-        if (!from || !to) return;
-        const startMs = new Date(from).getTime();
-        const endMs = new Date(to).getTime();
+        const y = Number(document.getElementById("rangeFromYear").value);
+        const m = Number(document.getElementById("rangeFromMonth").value);
+        const d = Number(document.getElementById("rangeFromDay").value);
+        const y2 = Number(document.getElementById("rangeToYear").value);
+        const m2 = Number(document.getElementById("rangeToMonth").value);
+        const d2 = Number(document.getElementById("rangeToDay").value);
+        const startMs = Date.UTC(y, m - 1, d);
+        const endMs = Date.UTC(y2, m2 - 1, d2);
+        if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return;
         if (endMs <= startMs) {
             document.getElementById("rangeError").textContent = "To must be after From";
             return;
         }
         document.getElementById("rangeError").textContent = "";
         window.setRange({ startMs, endMs });
+        window.scheduleReload();
         document.getElementById("customRangePopover").hidden = true;
         document.getElementById("customRangeBtn").setAttribute("aria-expanded", "false");
     });
@@ -312,6 +381,8 @@
         plotBtn.classList.remove("dirty");
         window.loadSources(true);
     });
+
+    populateDateSelects();
     })();
 }
 </script>

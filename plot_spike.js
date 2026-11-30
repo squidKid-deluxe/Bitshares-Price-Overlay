@@ -413,6 +413,11 @@
         for (const source of state.sources) {
             const sourceTraces = buildSourceTraces(source);
             source._indices = sourceTraces.map((_, i) => traces.length + i);
+            source._traceColors = sourceTraces.map((t) => {
+                if (t.line && t.line.color) return t.line.color;
+                if (t.increasing && t.increasing.line && t.increasing.line.color) return t.increasing.line.color;
+                return null;
+            });
             traces.push(...sourceTraces);
         }
         return traces;
@@ -431,7 +436,7 @@
                 name: source.key,
                 visible: !source.muted && y.some(Number.isFinite),
                 connectgaps: true,
-                line: { color: source.color, width: 2 },
+                line: { color: source.color, width: 2, shape: "hv" },
                 hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
             }];
         }
@@ -448,7 +453,7 @@
                 name: source.key,
                 visible,
                 connectgaps: false,
-                line: { color: source.color, width: 2 },
+                line: { color: source.color, width: 2, shape: "hv" },
                 hovertemplate: `${source.key}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
             }];
         }
@@ -483,6 +488,7 @@
         const traces = [];
         const colorPalette = ["#636efa", "#EF553B", "#00cc96", "#ab63fa", "#FFA15A", "#19d3f3", "#FF6690", "#B6E880"];
 
+        const producerTraceIndex = {};
         let traceIndex = 0;
         for (const producer of active) {
             const y = producer.samples.map((sample) => scalePrice(sample.price, source, factor));
@@ -494,9 +500,10 @@
                 name: `${source.key} — ${producer.name}`,
                 visible: !source.muted && y.some(Number.isFinite),
                 connectgaps: true,
-                line: { color: colorPalette[traceIndex % colorPalette.length], width: 1.5 },
+                line: { color: colorPalette[traceIndex % colorPalette.length], width: 1.5, shape: "hv" },
                 hovertemplate: `${producer.name}<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
             });
+            producerTraceIndex[producer.name] = traceIndex;
             traceIndex += 1;
         }
 
@@ -509,9 +516,13 @@
             name: `${source.key} — median`,
             visible: !source.muted && !source.medianMuted && medianPoints.some((point) => Number.isFinite(point.price)),
             connectgaps: true,
-            line: { color: "#ffffff", width: 2 },
+            line: { color: "#ffffff", width: 2, shape: "hv" },
             hovertemplate: `${source.key} — median<br>%{x|%b %d, %H:%M}<br>%{y:.6g}<extra></extra>`,
         });
+        const medianTraceIndex = traceIndex;
+
+        source._producerTraceIndex = producerTraceIndex;
+        source._medianTraceIndex = medianTraceIndex;
 
         return traces;
     }
@@ -534,6 +545,14 @@
         for (const source of state.sources) applyNoDataWarning(source);
         const traces = buildTraces();
 
+        // Show year labels once the range spans more than ~6 weeks (90D / 1Y),
+        // keeping month/day only for shorter ranges.
+        const now = Date.now();
+        const range = state.range || { startMs: now - RANGE_MS, endMs: now };
+        const xTickFormat = range.endMs - range.startMs > 86400000 * 45
+            ? "%b %d, %Y"
+            : "%b %d";
+
         Plotly.react(plotArea, traces, {
             showlegend: false,
             hovermode: "closest",
@@ -551,28 +570,41 @@
                 gridcolor: "#1a222d",
                 zeroline: false,
                 showline: false,
-                tickformat: "%b %d",
+                tickformat: xTickFormat,
                 hoverformat: "%b %d, %H:%M",
                 rangeslider: { visible: false },
             },
             yaxis: {
                 type: "log",
+                autorange: true,
                 color: "#8694a7",
                 gridcolor: "#1a222d",
                 zeroline: false,
                 showline: false,
                 title: { text: "Price (log scale)", font: { size: 11.5 } },
             },
-            uirevision: "overlay",
         }, {
             responsive: true,
             displaylogo: false,
             displayModeBar: false,
             scrollZoom: true,
         });
+
+        let relayoutLock = false;
+        // Scroll/box zoom can pin the y range. Force y back to autorange on
+        // every relayout so the y axis always fits the data (auto-zoom), while
+        // x keeps whatever zoom the user applied.
+        plotArea.on("plotly_relayout", (eventData) => {
+            if (relayoutLock) return;
+            if (!("yaxis.range" in eventData) && eventData["yaxis.autorange"] !== false) return;
+            relayoutLock = true;
+            const p = Plotly.relayout(plotArea, { "yaxis.autorange": true });
+            if (p && p.then) p.then(() => { relayoutLock = false; });
+            else setTimeout(() => { relayoutLock = false; }, 0);
+        });
     }
 
-    function restyleHighlight(source) {
+    function restyleHighlight(source, highlightIndex) {
         if (!plotArea.data || source.muted) return;
 
         const lines = state.sources.filter((item) => item._indices
@@ -582,13 +614,19 @@
             const widths = [];
             const colors = [];
             for (const item of lines) {
-                const isHovered = item === source;
                 const detailMode = item.kind === "feed" && item.detailMode;
+                const itemIsHovered = item === source;
                 for (let i = 0; i < item._indices.length; i++) {
-                    indices.push(item._indices[i]);
-                    widths.push(isHovered ? 3.5 : detailMode ? 1.5 : 1.4);
-                    if (detailMode) continue;
-                    colors.push(isHovered ? rgba(item.color, 1) : rgba(item.color, 0.2));
+                    const idx = item._indices[i];
+                    const isHighlighted = highlightIndex !== undefined
+                        ? idx === highlightIndex
+                        : itemIsHovered;
+                    indices.push(idx);
+                    widths.push(isHighlighted ? 3.5 : detailMode ? 1.5 : 1.4);
+                    const original = item._traceColors && item._traceColors[i] !== null
+                        ? item._traceColors[i]
+                        : item.color;
+                    colors.push(isHighlighted ? original : rgba(original, 0.2));
                 }
             }
             if (colors.length === indices.length) {
@@ -645,8 +683,13 @@
                 for (let i = 0; i < item._indices.length; i++) {
                     indices.push(item._indices[i]);
                     widths.push(detailMode ? 1.5 : 2);
-                    if (detailMode) continue;
-                    colors.push(item.color);
+                    if (detailMode) {
+                        colors.push(item._traceColors && item._traceColors[i] !== null
+                            ? item._traceColors[i]
+                            : item.color);
+                    } else {
+                        colors.push(item.color);
+                    }
                 }
             }
             if (colors.length === indices.length) {
@@ -754,6 +797,12 @@
             toggle.innerHTML = source.medianMuted ? EYE_OFF : EYE;
             toggle.title = medianToggleTitle(source);
 
+            row.addEventListener("mouseenter", () => {
+                if (!source.detailMode || source._medianTraceIndex === undefined) return;
+                restyleHighlight(source, source._indices[source._medianTraceIndex]);
+            });
+            row.addEventListener("mouseleave", restyleNormal);
+
             toggle.addEventListener("click", () => {
                 if (!source.detailMode) return;
                 source.medianMuted = !source.medianMuted;
@@ -787,6 +836,12 @@
             toggle.setAttribute("aria-pressed", String(producer.muted));
             toggle.innerHTML = producer.muted ? EYE_OFF : EYE;
             toggle.title = `${producer.muted ? "Unmute" : "Mute"} ${producer.name} feed`;
+
+            row.addEventListener("mouseenter", () => {
+                if (!source.detailMode || source._producerTraceIndex[producer.name] === undefined) return;
+                restyleHighlight(source, source._indices[source._producerTraceIndex[producer.name]]);
+            });
+            row.addEventListener("mouseleave", restyleNormal);
 
             toggle.addEventListener("click", () => {
                 producer.muted = !producer.muted;
@@ -956,7 +1011,13 @@
             if (source.type === "feeds") {
                 if (source.assetId) ids.push(source.assetId);
                 ids.push("1.3.0");
+            } else if (source.type === "pools") {
+                // Only the base counts as a source asset for pool base scoring.
+                // The quote must not, or a plotted BTS:honest.usd would make
+                // honest.USD:btwty.eos tie BTS:XBTSX.USDT on score 2.
+                if (source.assetA) ids.push(source.assetA);
             } else {
+                // Books are unordered pairs; either side can be the base.
                 if (source.assetA) ids.push(source.assetA);
                 if (source.assetB) ids.push(source.assetB);
             }
@@ -979,15 +1040,25 @@
     /*
      * URL hash sharing: serialize the current chart configuration into a
      * compact key=value hash, and restore from one. Format:
-     *   #s=f1.3.5650:i1m0d1,p1.19.96:i0m0&r=7d&st=candles&q=btc
+     *   #s=f1.3.5650:i1m0d1,p1.19.96:i0m0&r=7d&st=candles&q=btc&t=pools
      *   s= sources: kind letter (f=feed,p=pool,b=book) + id(s) + flags i/m/d
      *   r= range: preset code (24h,7d,30d,90d,1y) or custom:<start>,<end>
      *   st= style: candles or lines (omitted when default candles)
      *   q= search query text
+     *   t= search tab: books, feeds, or pools (omitted when default books)
      * Only user-added state is encoded; silent startup defaults are not
      * written unless the user keeps them on screen.
      */
     let hashWriteLocked = false;
+    let pendingSearchTab = null;
+
+    function applySearchTab() {
+        if (!pendingSearchTab || typeof window.openTab !== "function") return;
+        window.openTab(
+            "box" + pendingSearchTab.charAt(0).toUpperCase() + pendingSearchTab.slice(1)
+        );
+        pendingSearchTab = null;
+    }
 
     function sourceHashEntry(source) {
         let kind, id;
@@ -1034,6 +1105,12 @@
         const searchInput = document.getElementById("searchInput");
         const query = searchInput ? searchInput.value.trim() : "";
         if (query) parts.push(`q=${encodeURIComponent(query)}`);
+
+        // Remember which search tab (books/feeds/pools) is open. "books" is
+        // the default, so it is omitted like the default candles style.
+        const activeTabBtn = document.querySelector(".search-tabs .tab-button.active");
+        const tab = activeTabBtn ? activeTabBtn.dataset.target.replace(/^box/, "").toLowerCase() : "books";
+        if (tab && tab !== "books") parts.push(`t=${encodeURIComponent(tab)}`);
 
         return parts.length ? "#" + parts.join("&") : "";
     }
@@ -1135,6 +1212,7 @@
                         Number.isFinite(startMs)
                         && Number.isFinite(endMs)
                         && endMs > startMs
+                        && (!state.range || state.range.startMs !== startMs || state.range.endMs !== endMs)
                     ) {
                         window.setRange({ startMs, endMs });
                         state.rangePreset = null;
@@ -1146,7 +1224,7 @@
                 }
             } else {
                 const days = { "24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365 }[rangeParam];
-                if (days) {
+                if (days && state.rangePreset !== rangeParam) {
                     const now = Date.now();
                     window.setRange(
                         { startMs: now - days * 86400 * 1000, endMs: now },
@@ -1179,6 +1257,12 @@
                 searchInput.dispatchEvent(new Event("input", { bubbles: true }));
             }
         }
+
+        const tabParam = params.get("t");
+        if (tabParam && /^(books|feeds|pools)$/.test(tabParam)) {
+            pendingSearchTab = tabParam;
+        }
+        applySearchTab();
     }
 
     function addSource(descriptor, silent) {
@@ -1528,6 +1612,7 @@
     window.serializeHash = serializeHash;
     window.restoreFromHash = restoreFromHash;
     window.writeHash = writeHash;
+    window.applySearchTab = applySearchTab;
 
     /*
      * Restore a saved configuration from the URL hash once the asset index is
